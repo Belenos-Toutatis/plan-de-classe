@@ -6368,8 +6368,14 @@ body.topbar-free #topbar { position: static !important; }
           <div class="timer-ann-opts" id="timer-announce-opts">
             <label><input type="checkbox" value="900" onchange="timerToggleAnnounce(this.value,this.checked)"> 15 min</label><label><input type="checkbox" value="600" onchange="timerToggleAnnounce(this.value,this.checked)"> 10 min</label><label><input type="checkbox" value="300" onchange="timerToggleAnnounce(this.value,this.checked)"> 5 min</label><label><input type="checkbox" value="180" onchange="timerToggleAnnounce(this.value,this.checked)"> 3 min</label><label><input type="checkbox" value="120" onchange="timerToggleAnnounce(this.value,this.checked)"> 2 min</label><label><input type="checkbox" value="60" onchange="timerToggleAnnounce(this.value,this.checked)"> 1 min</label><label><input type="checkbox" value="30" onchange="timerToggleAnnounce(this.value,this.checked)"> 30 s</label><label><input type="checkbox" value="10" onchange="timerToggleAnnounce(this.value,this.checked)"> 10 s</label>
           </div>
-          <div style="margin-top:6px"><button class="btn btn-g btn-sm" onclick="_timerSpeak('Il reste 5 minutes')">▶ Tester la voix</button>
+          <div style="margin-top:6px"><button class="btn btn-g btn-sm" onclick="_timerTestVoice()">▶ Tester la voix</button>
             <span id="timer-speech-warn" style="display:none;font-size:.9em;color:var(--danger-fg)">⚠ Synthèse vocale indisponible dans ce navigateur.</span></div>
+          <div class="timer-voice" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule-line)">
+            <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="timer-voice-mine" onchange="timerSetVoiceMine(this.checked)"> 🎙 Annoncer avec ma voix enregistrée</label>
+            <div id="timer-voice-status" class="clf-note" style="margin:4px 0 6px"></div>
+            <label class="btn btn-g btn-sm" style="cursor:pointer" title="Choisis les fichiers r900, r600, r300, r180, r120, r60, r30, r10, fin, fin-tt et fin-tiers (ogg, mp3, wav…) : ils sont rangés dans le dossier de sauvegarde, sous-dossier « voix », jamais dans l'application">⬆ Importer ma voix…<input type="file" accept="audio/*,.ogg,.opus" multiple style="display:none" onchange="_voiceImport(this.files); this.value=''"></label>
+            <button class="btn btn-g btn-sm" id="timer-voice-rm" style="display:none" onclick="_voiceRemoveAll()">🗑 Retirer</button>
+          </div>
         </details>
         <div class="tool-q"><span title="Un second décompte, allongé d'un tiers, s'affiche à côté du premier ; le minuteur sonne deux fois. Se règle aussi en cours de route (bouton +⅓).">⏱ Tiers-temps (+<span class="frac">⅓</span>)</span><input type="checkbox" class="sw-chk" id="timer-tt-on" onchange="timerSetTtOn(this.checked)" aria-label="Tiers-temps"></div>
         <div class="tool-q"><span>🔔 Sonnerie de fin</span><input type="checkbox" class="sw-chk" id="timer-sound-on" onchange="timerSetSoundOn(this.checked)" aria-label="Sonnerie de fin"></div>
@@ -10254,11 +10260,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.172.0';
+const APP_VERSION    = '2.173.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-01T22:14:20Z';
+const APP_BUILD_DATE = '2026-12-01T23:00:39Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -37294,7 +37300,10 @@ function _trombiResolveClass(label) {
 
 // ─── Stockage : <dossier de sauvegarde>/photos/<sid>.jpg ─────────────────────
 const _photos = { sids: new Set(), urls: new Map(), ready: false, lastTry: 0 };
-async function _photosDir(write, ask) {
+async function _photosDir(write, ask) { return _dataSubdir(PHOTOS_SUBDIR, write, ask); }
+// Un sous-dossier du dossier de sauvegarde (photos, voix) : lecture ou écriture, autorisation
+// demandée seulement si `ask`, et garde du dossier qui ne répond plus (cf. _fsaWithin).
+async function _dataSubdir(sub, write, ask) {
   if (!dirHandle) return null;
   const h = dirHandle;
   const mode = write ? 'readwrite' : 'read';
@@ -37303,7 +37312,7 @@ async function _photosDir(write, ask) {
     if (p === _FSA_STALL) { _dirMarkStalled(h); _dirStalledNotice(); return null; }
     if (p !== 'granted' && ask) p = await h.requestPermission({ mode });
     if (p !== 'granted') return null;
-    const d = await _fsaWithin(h.getDirectoryHandle(PHOTOS_SUBDIR, { create: !!write }), 5000);
+    const d = await _fsaWithin(h.getDirectoryHandle(sub, { create: !!write }), 5000);
     if (d === _FSA_STALL) { _dirMarkStalled(h); _dirStalledNotice(); return null; }
     return d;
   } catch (e) { return null; }
@@ -43216,7 +43225,7 @@ function stopNoiseMeter() {
   _noiseStopSound();
   if (_noise.alertClearTimer) { clearTimeout(_noise.alertClearTimer); _noise.alertClearTimer = null; }
   try { if (_noise.stream) _noise.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
-  try { if (_noise.ctx) _noise.ctx.close(); } catch (_) {}
+  _audioClose(_noise.ctx);
   try { if (_noise.popup && !_noise.popup.closed) _noise.popup.close(); } catch (_) {}
   _noise.active = false; _noise.alerting = false; _noise.popup = null;
   _noise.ctx = _noise.analyser = _noise.source = _noise.filters = _noise.stream = _noise.buf = _noise.raf = null;
@@ -43520,7 +43529,7 @@ function _noiseStopSound() {
   try { s.master.gain.cancelScheduledValues(s.ctx.currentTime); } catch (_) {}
   try { s.master.gain.setValueAtTime(0.0001, s.ctx.currentTime); } catch (_) {}
   for (const o of s.oscs) { try { o.stop(); } catch (_) {} }
-  if (s.temp) { try { s.ctx.close(); } catch (_) {} }
+  if (s.temp) { _audioClose(s.ctx); }
 }
 function noisePlayAlert(isTest) {
   // Un son est déjà en cours : on le coupe d'abord (évite la superposition d'une
@@ -43539,7 +43548,7 @@ function noisePlayAlert(isTest) {
   // soit la limite de la saturation voulue. À volume plus bas, tout est mis à
   // l'échelle proportionnellement.
   const vol = Math.max(0, Math.min(100, _noiseSettings.volume ?? 70)) / 100;
-  if (vol <= 0) { if (temp) setTimeout(() => { try { ctx.close(); } catch (_) {} }, 300); return; }
+  if (vol <= 0) { if (temp) setTimeout(() => { _audioClose(ctx); }, 300); return; }
   const master = ctx.createGain();
   master.gain.value = vol;
   master.connect(ctx.destination);
@@ -43563,7 +43572,7 @@ function noisePlayAlert(isTest) {
   _noise.curSound = sound;
   sound.closeTimer = setTimeout(() => {
     if (_noise.curSound === sound) _noise.curSound = null;
-    if (temp) { try { ctx.close(); } catch (_) {} }
+    if (temp) { _audioClose(ctx); }
   }, (lastEnd + 0.5) * 1000);
 }
 
@@ -43601,6 +43610,14 @@ const _NOTE_HZ = {
 // (enregistre une source à arrêter). Un blip sans contexte (tests) retombe sur le blip simple.
 // La durée renvoyée par un motif est sa durée MUSICALE ; la résonance au-delà est notée dans
 // `blip.ringEnd`, que les appelants attendent avant de fermer le contexte.
+// Fermer un AudioContext sans bruit : close() renvoie une PROMESSE, rejetée si le contexte est déjà
+// fermé — un try/catch ne la rattrape pas. Signalé par l'utilisateur (v2.172.1) : changer de son
+// pendant un aperçu fermait l'ancien contexte, puis sa minuterie le refermait → « Une erreur est
+// survenue » (InvalidStateError: Cannot close a closed AudioContext).
+function _audioClose(ctx) {
+  if (!ctx || ctx.state === 'closed' || typeof ctx.close !== 'function') return;
+  try { const p = ctx.close(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+}
 const _SND_NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 function _sndHz(spec) {
   if (typeof spec === 'number') return spec;
@@ -44140,7 +44157,7 @@ window.addEventListener('beforeunload', () => { try { if (_noise.popup && !_nois
 // mises à jour vers le widget replié ET la fenêtre flottante (PiP / window.open).
 // État éphémère (ne survit pas à un reload) ; seuls les réglages persistent.
 // ═══════════════════════════════════════════════════════════
-const TIMER_DEFAULTS = { soundOn: true, soundType: 'mario', volume: 80, speechOn: false, announces: [600, 300, 60], lastDurationS: 600, ttOn: false };
+const TIMER_DEFAULTS = { soundOn: true, soundType: 'mario', volume: 80, speechOn: false, announces: [600, 300, 60], lastDurationS: 600, ttOn: false, voiceMine: true };
 let _timerSettings = { ...TIMER_DEFAULTS };
 let _timer = {
   running: false, paused: false, finished: false,
@@ -44208,6 +44225,7 @@ function openTimerSettings() {
   const last = _timerSettings.lastDurationS || 600;
   set('timer-min', Math.floor(last / 60)); set('timer-sec', last % 60);
   const sp = document.getElementById('timer-speech-on'); if (sp) sp.checked = _timerSettings.speechOn;
+  _voiceRenderStatus(); _voiceLoad(false);
   const so = document.getElementById('timer-sound-on'); if (so) so.checked = _timerSettings.soundOn;
   const tt = document.getElementById('timer-tt-on'); if (tt) tt.checked = !!_timerSettings.ttOn;
   set('timer-sound-type', _timerSettings.soundType);
@@ -44221,13 +44239,13 @@ function openTimerSettings() {
   // Fermer les réglages coupe toute sonnerie d'aperçu / de test encore en cours.
   _modalReturnTo['mtimer'] = () => {
     _timerStopFinalSound();
-    try { if (_timer.previewCtx) _timer.previewCtx.close(); } catch (_) {}
+    _audioClose(_timer.previewCtx);
     _timer.previewCtx = null;
-    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+    _timerSpeechCancel();
   };
   openMod('mtimer');
 }
-function timerSetSpeechOn(on) { _timerSettings.speechOn = !!on; _timerSaveSettings(); _timerSyncToggleUI(); if (!on) { try { window.speechSynthesis.cancel(); } catch (_) {} } }
+function timerSetSpeechOn(on) { _timerSettings.speechOn = !!on; _timerSaveSettings(); _timerSyncToggleUI(); if (!on) { _timerSpeechCancel(); } }
 function timerSetSoundOn(on) { _timerSettings.soundOn = !!on; _timerSaveSettings(); _timerSyncToggleUI(); }
 function timerSetSoundType(t) { t = _sndMigrateType(t); _timerSettings.soundType = _TIMER_SOUND_TYPES.includes(t) ? t : 'mario'; _timerSaveSettings(); }
 function timerSetVolume(v) { _timerSettings.volume = Math.max(0, Math.min(100, parseInt(v, 10) || 0)); const e = document.getElementById('timer-vol-val'); if (e) e.textContent = _timerSettings.volume; _timerSaveSettings(); }
@@ -44261,6 +44279,7 @@ function timerStart(totalSec) {
   // faites : pas de « il reste 10 minutes » dès le lancement d'un minuteur de 10 min.
   for (const p of _timerSettings.announces) { if (p >= totalSec) _timer.announced.add(p); }
   _timerSettings.lastDurationS = totalSec; _timerSaveSettings();
+  if (_timerSettings.speechOn && _timerSettings.voiceMine !== false) _voiceLoad(true);   // ta voix, prête avant la première annonce
   const w = document.getElementById('timer-widget');
   if (w) { w.style.display = ''; w.classList.remove('tw-finished'); }
   document.body.classList.add('timer-widget-on');
@@ -44274,7 +44293,7 @@ function timerStart(totalSec) {
 }
 function _timerStopFinalSound() {
   if (_timer.finalTimer) { clearTimeout(_timer.finalTimer); _timer.finalTimer = null; }
-  try { if (_timer.finalCtx) _timer.finalCtx.close(); } catch (_) {}
+  _audioClose(_timer.finalCtx);
   _timer.finalCtx = null;
 }
 function _timerStopInternals() {
@@ -44289,7 +44308,7 @@ function timerStop() {
   document.body.classList.remove('timer-widget-on');
   try { if (_timer.popup && !_timer.popup.closed) _timer.popup.close(); } catch (_) {}
   _timer.popup = null;
-  try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+  _timerSpeechCancel();
   _timerUpdateBtn();
 }
 function timerTogglePause() {
@@ -44319,7 +44338,7 @@ function _timerTick() {
       if (toSpeak === null || p < toSpeak) toSpeak = p;
     }
   }
-  if (toSpeak !== null && _timerSettings.speechOn) _timerSpeak(_timerAnnounceText(toSpeak));
+  if (toSpeak !== null && _timerSettings.speechOn) _timerSpeak(_timerAnnounceText(toSpeak), 'r' + toSpeak);
   _timerRender();
 }
 function _timerFinish() {
@@ -44329,7 +44348,7 @@ function _timerFinish() {
   if (_timerSettings.ttOn) {
     const w = document.getElementById('timer-widget'); if (w) w.classList.add('tw-main-done');
     _timerRender(); _timerUpdateBtn(); _timerSyncToggleUI();
-    if (_timerSettings.speechOn) _timerSpeak('Temps écoulé. Tiers-temps en cours.');
+    if (_timerSettings.speechOn) _timerSpeak('Temps écoulé. Tiers-temps en cours.', 'fin-tt');
     if (_timerSettings.soundOn) _timerPlayFinal();
     return;
   }
@@ -44337,7 +44356,7 @@ function _timerFinish() {
   _timer.finished = true;
   const w = document.getElementById('timer-widget'); if (w) w.classList.add('tw-finished');
   _timerRender(); _timerUpdateBtn(); _timerSyncToggleUI();
-  if (_timerSettings.speechOn) _timerSpeak('Temps écoulé');
+  if (_timerSettings.speechOn) _timerSpeak('Temps écoulé', 'fin');
   if (_timerSettings.soundOn) _timerPlayFinal();
 }
 function _timerFinishTt() {
@@ -44348,7 +44367,7 @@ function _timerFinishTt() {
   const w = document.getElementById('timer-widget');
   if (w) { w.classList.remove('tw-main-done'); w.classList.add('tw-finished'); }
   _timerRender(); _timerUpdateBtn(); _timerSyncToggleUI();
-  if (_timerSettings.speechOn) _timerSpeak('Fin du tiers-temps');
+  if (_timerSettings.speechOn) _timerSpeak('Fin du tiers-temps', 'fin-tiers');
   if (_timerSettings.soundOn) _timerPlayFinal();
 }
 
@@ -44396,7 +44415,7 @@ function _timerUpdateBtn() {
 
 // ── Bascules son / voix / pause synchronisées sur les 3 surfaces ──
 function timerToggleSound() { _timerSettings.soundOn = !_timerSettings.soundOn; _timerSaveSettings(); _timerSyncToggleUI(); }
-function timerToggleSpeech() { _timerSettings.speechOn = !_timerSettings.speechOn; _timerSaveSettings(); _timerSyncToggleUI(); if (!_timerSettings.speechOn) { try { window.speechSynthesis.cancel(); } catch (_) {} } }
+function timerToggleSpeech() { _timerSettings.speechOn = !_timerSettings.speechOn; _timerSaveSettings(); _timerSyncToggleUI(); if (!_timerSettings.speechOn) { _timerSpeechCancel(); } }
 function _timerSyncToggleUI() {
   const sb = document.getElementById('timer-w-sound');
   if (sb) { sb.textContent = _timerSettings.soundOn ? '🔔' : '🔕'; sb.title = (_timerSettings.soundOn ? 'Couper' : 'Activer') + ' la sonnerie finale'; }
@@ -44412,14 +44431,127 @@ function _timerSyncToggleUI() {
 }
 
 // ── Synthèse vocale ──
-function _timerSpeak(text) {
+// `key` : la phrase enregistrée avec ta voix qui remplace `text` (r900…r10, fin, fin-tt, fin-tiers).
+function _timerSpeak(text, key) {
+  _timerSpeechCancel();
+  if (key && _timerSettings.voiceMine !== false && _voicePlay(key)) return;
   if (!('speechSynthesis' in window)) return;
   try {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'fr-FR'; u.rate = 1; u.volume = 1;
-    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(u);
   } catch (_) {}
+}
+function _timerSpeechCancel() {
+  try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+  _voiceStop();
+}
+
+// ── 🎙 Ta voix pour les annonces (v2.173.0) ─────────────────────────────────
+// Demande de l'utilisateur : les annonces dites avec sa voix clonée (Vocalise, Qwen3-TTS) au lieu
+// de la synthèse du navigateur. Les phrases sont FIXES (8 moments cochables + 3 fins) : générées
+// une fois hors de l'app, elles se rejouent. ⚠️ Rangées dans `<dossier de sauvegarde>/voix/`,
+// JAMAIS dans le fichier de l'app : il est public sur GitHub, et des extraits propres d'une voix
+// suffisent à la cloner. Nextcloud les transporte comme les photos ; sans ce dossier (autre
+// ordinateur, Chrome qui ne répond plus sur le dossier), la voix du navigateur reprend la main.
+// Lecture par Web Audio (decodeAudioData) : pas d'élément <audio>, donc rien à ouvrir dans la CSP.
+const VOICE_SUBDIR = 'voix';
+const _VOICE_PHRASES = {
+  r900: 'Il reste 15 minutes', r600: 'Il reste 10 minutes', r300: 'Il reste 5 minutes', r180: 'Il reste 3 minutes',
+  r120: 'Il reste 2 minutes', r60: 'Il reste 1 minute', r30: 'Il reste 30 secondes', r10: 'Il reste 10 secondes',
+  fin: 'Temps écoulé', 'fin-tt': 'Temps écoulé. Tiers-temps en cours.', 'fin-tiers': 'Fin du tiers-temps',
+};
+const _VOICE_EXT = /\.(ogg|opus|oga|webm|mp3|m4a|aac|wav|flac)$/i;
+const _voice = { bufs: new Map(), names: new Map(), ready: false, loading: null, ctx: null, src: null };
+function _voiceKeyOf(name) { const k = String(name || '').replace(_VOICE_EXT, ''); return _VOICE_EXT.test(name) && Object.prototype.hasOwnProperty.call(_VOICE_PHRASES, k) ? k : null; }
+function _voiceCtx() {
+  if (_voice.ctx && _voice.ctx.state !== 'closed') return _voice.ctx;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  _voice.ctx = Ctx ? new Ctx() : null;
+  return _voice.ctx;
+}
+// Lit et décode les phrases du dossier (une fois ; `force` relit). `ask` : peut demander l'autorisation.
+function _voiceLoad(ask, force) {
+  if (_voice.loading) return _voice.loading;
+  if (_voice.ready && !force) return Promise.resolve(_voice.bufs.size);
+  _voice.loading = (async () => {
+    const d = await _dataSubdir(VOICE_SUBDIR, false, ask);
+    const bufs = new Map(), names = new Map();
+    const ctx = d && _voiceCtx();
+    if (d && ctx) {
+      try {
+        for await (const [name, h] of d.entries()) {
+          const key = h.kind === 'file' && _voiceKeyOf(name);
+          if (!key || bufs.has(key)) continue;
+          try { bufs.set(key, await ctx.decodeAudioData(await (await h.getFile()).arrayBuffer())); names.set(key, name); } catch (e) { console.warn('[voix] illisible :', name, e); }
+        }
+      } catch (e) {}
+    }
+    _voice.bufs = bufs; _voice.names = names; _voice.ready = !!d;
+    return bufs.size;
+  })().finally(() => { _voice.loading = null; _voiceRenderStatus(); });
+  return _voice.loading;
+}
+function _voicePlay(key) {
+  const buf = _voice.bufs.get(key), ctx = buf && _voiceCtx();
+  if (!buf || !ctx) return false;
+  try {
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    src.onended = () => { if (_voice.src === src) _voice.src = null; };
+    src.start(); _voice.src = src;
+    return true;
+  } catch (e) { return false; }
+}
+function _voiceStop() { const s = _voice.src; _voice.src = null; if (s) { try { s.stop(); } catch (_) {} } }
+// Import : choisis les fichiers (r900.ogg … fin-tiers.ogg) ; ceux dont le nom n'est pas une phrase sont ignorés.
+async function _voiceImport(files) {
+  files = [...(files || [])];
+  if (!files.length) return;
+  if (!dirHandle) { appAlert('📂 Dossier de sauvegarde requis', "Ta voix se range dans le dossier de sauvegarde (sous-dossier « voix »), comme les photos. Choisis d'abord ce dossier par « 📂 Ouvrir un fichier ou une version… ».", 'warn'); return; }
+  const d = await _dataSubdir(VOICE_SUBDIR, true, true);
+  if (!d) { appAlert('Dossier inaccessible', "L'autorisation d'écrire dans le dossier de sauvegarde n'a pas été accordée : rien n'a été importé.", 'error'); return; }
+  let ok = 0; const ignored = [];
+  for (const f of files) {
+    const key = _voiceKeyOf(f.name);
+    if (!key) { ignored.push(f.name); continue; }
+    try {
+      // Une seule version par phrase : l'ancienne (autre format) est retirée.
+      for await (const [name] of d.entries()) if (name !== f.name && _voiceKeyOf(name) === key) { try { await d.removeEntry(name); } catch (_) {} }
+      const fh = await d.getFileHandle(f.name, { create: true }), w = await fh.createWritable();
+      await w.write(f); await w.close(); ok++;
+    } catch (e) { ignored.push(f.name); }
+  }
+  await _voiceLoad(false, true);
+  const n = _voice.bufs.size, total = Object.keys(_VOICE_PHRASES).length;
+  toast(`🎙 ${ok} phrase${ok > 1 ? 's' : ''} importée${ok > 1 ? 's' : ''} (${n} / ${total} au total)` + (ignored.length ? ` · ignoré : ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? '…' : ''}` : ''), ignored.length ? 'warn' : 'success');
+}
+function _voiceRemoveAll() {
+  _uiConfirm({ title: 'Retirer ta voix', message: "Les phrases enregistrées sont supprimées du dossier de sauvegarde (sous-dossier « voix »). Les annonces reprendront la voix du navigateur.", okLabel: '🗑 Retirer', okClass: 'btn-d',
+    onOk: async () => {
+      const d = await _dataSubdir(VOICE_SUBDIR, true, true);
+      if (d) { const del = []; try { for await (const [name, h] of d.entries()) if (h.kind === 'file' && _voiceKeyOf(name)) del.push(name); } catch (_) {} for (const n of del) { try { await d.removeEntry(n); } catch (_) {} } }
+      await _voiceLoad(false, true);
+      toast('🎙 Ta voix est retirée : la voix du navigateur reprend.', 'success');
+    } });
+}
+// ▶ Tester la voix : lit d'abord ta voix (l'autorisation du dossier peut être demandée : c'est un clic).
+async function _timerTestVoice() {
+  if (_timerSettings.voiceMine !== false && dirHandle) { try { await _voiceLoad(true); } catch (_) {} }
+  _timerSpeak('Il reste 5 minutes', 'r300');
+}
+function timerSetVoiceMine(on) { _timerSettings.voiceMine = !!on; _timerSaveSettings(); _voiceRenderStatus(); if (on) _voiceLoad(true); }
+function _voiceRenderStatus() {
+  const el = document.getElementById('timer-voice-status'); if (!el) return;
+  const cb = document.getElementById('timer-voice-mine'); if (cb) cb.checked = _timerSettings.voiceMine !== false;
+  const n = _voice.bufs.size, total = Object.keys(_VOICE_PHRASES).length;
+  const miss = Object.keys(_VOICE_PHRASES).filter(k => !_voice.bufs.has(k));
+  el.textContent = !dirHandle ? 'Pas de dossier de sauvegarde : voix du navigateur.'
+    : !_voice.ready ? 'Dossier non lu (autorisation) : clique « ▶ Tester la voix » ou démarre un minuteur.'
+    : n === 0 ? 'Aucune phrase importée : voix du navigateur.'
+    : n === total ? `✓ ${n} phrases sur ${total}.`
+    : `${n} phrases sur ${total} — les autres avec la voix du navigateur (manque : ${miss.map(k => _VOICE_PHRASES[k]).join(' · ')}).`;
+  const rm = document.getElementById('timer-voice-rm'); if (rm) rm.style.display = n ? '' : 'none';
 }
 
 // ── Sonnerie (réutilise les motifs du sonomètre) ──
@@ -44442,12 +44574,12 @@ function _timerMakeBlip(ctx, master, t0, off) {
 // exactement au son réellement joué à la fin, en plus court.
 function _timerPlaySound(isTest) {
   const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
-  try { if (_timer.previewCtx) _timer.previewCtx.close(); } catch (_) {}
+  _audioClose(_timer.previewCtx);
   _timer.previewCtx = null;
   const ctx = new Ctx();
   if (ctx.state === 'suspended') { try { ctx.resume(); } catch (_) {} }
   const vol = Math.max(0, Math.min(100, _timerSettings.volume ?? 80)) / 100;
-  if (vol <= 0) { setTimeout(() => { try { ctx.close(); } catch (_) {} }, 300); return; }
+  if (vol <= 0) { setTimeout(() => { _audioClose(ctx); }, 300); return; }
   _timer.previewCtx = ctx;
   const t0 = ctx.currentTime;
   const master = ctx.createGain(); master.gain.value = vol; master.connect(ctx.destination);
@@ -44464,7 +44596,7 @@ function _timerPlaySound(isTest) {
     const len = _noiseBuildPattern(type, b);
     closeAfter = (Math.max(len, b.ringEnd || 0) + 0.4) * 1000;
   }
-  setTimeout(() => { try { ctx.close(); } catch (_) {} if (_timer.previewCtx === ctx) _timer.previewCtx = null; }, closeAfter);
+  setTimeout(() => { _audioClose(ctx); if (_timer.previewCtx === ctx) _timer.previewCtx = null; }, closeAfter);
 }
 // Bouton ▶ Tester : bascule — relance la sonnerie de fin complète, ou la coupe si elle joue déjà.
 function _timerTestSound() {
@@ -44556,7 +44688,7 @@ function _timerPlayFinal() {
   const ctx = new Ctx();
   if (ctx.state === 'suspended') { try { ctx.resume(); } catch (_) {} }
   const vol = Math.max(0, Math.min(100, _timerSettings.volume ?? 80)) / 100;
-  if (vol <= 0) { setTimeout(() => { try { ctx.close(); } catch (_) {} }, 300); return; }
+  if (vol <= 0) { setTimeout(() => { _audioClose(ctx); }, 300); return; }
   _timer.finalCtx = ctx;
   const t0 = ctx.currentTime;
   const master = ctx.createGain(); master.gain.value = vol; master.connect(ctx.destination);
@@ -44579,7 +44711,7 @@ function _timerPlayFinal() {
     total = Math.max(off, ring);
   }
   _timer.finalTimer = setTimeout(() => {
-    try { ctx.close(); } catch (_) {}
+    _audioClose(ctx);
     if (_timer.finalCtx === ctx) _timer.finalCtx = null;
     _timer.finalTimer = null;
   }, (total + 0.6) * 1000);
@@ -44744,7 +44876,7 @@ async function timerOpenWindow() {
 function _timerOnPopupClosed() {
   _timer.popup = null;
   _timerStopFinalSound();
-  try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+  _timerSpeechCancel();
 }
 
 _timerLoadSettings();

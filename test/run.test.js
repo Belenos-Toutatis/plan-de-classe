@@ -4497,3 +4497,33 @@ test('sonneries : anciens sons classiques convertis, tirage au hasard parmi les 
   assert.equal(r.def, 'tubular');
   assert.ok(r.len > 0 && r.unknown > 0);
 });
+
+test('voix du minuteur : noms de fichier reconnus, une phrase pour chaque moment et chaque fin', () => {
+  const k = JSON.parse(ev(`JSON.stringify(['r900.ogg', 'fin-tt.mp3', 'fin-tiers.wav', 'r10.opus', 'R900.ogg', 'r900.txt', 'r45.ogg', '__proto__.ogg', 'constructor.wav', 'fin'].map(_voiceKeyOf))`));
+  assert.deepEqual(k, ['r900', 'fin-tt', 'fin-tiers', 'r10', null, null, null, null, null, null]);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
+  const box = /<div class="timer-ann-opts" id="timer-announce-opts">([\s\S]*?)<\/div>/.exec(html)[1];
+  const secs = [...box.matchAll(/value="(\d+)"/g)].map(m => m[1]);
+  const phrases = JSON.parse(ev('JSON.stringify(_VOICE_PHRASES)'));
+  assert.ok(secs.length >= 8);
+  for (const s of secs) {
+    assert.ok(phrases['r' + s], 'pas de phrase pour ' + s + ' s');
+    assert.equal(phrases['r' + s], ev('_timerAnnounceText(' + s + ')'), 'la phrase enregistrée doit dire la même chose que la voix du navigateur');
+  }
+  // Chaque appel de _timerSpeak porte la clé de sa phrase
+  const calls = [...html.matchAll(/_timerSpeak\(([^;]*?)\);/g)].map(m => m[1]).filter(a => !a.startsWith('text'));
+  for (const c of calls) assert.match(c, /,\s*('[a-z0-9-]+'|'r' \+ toSpeak)\s*$/, 'appel sans clé : _timerSpeak(' + c + ')');
+});
+
+test('voix du minuteur : la phrase enregistrée passe avant la voix du navigateur, et seulement si le réglage le permet', () => {
+  const r = JSON.parse(ev(`(() => {
+    const played = [], keep = _voicePlay, keepM = _timerSettings.voiceMine;
+    _voicePlay = key => { played.push(key); return key === 'r300'; };
+    try {
+      _timerSettings.voiceMine = true; _timerSpeak('Il reste 5 minutes', 'r300'); _timerSpeak('Il reste 10 secondes', 'r10');
+      _timerSettings.voiceMine = false; _timerSpeak('Il reste 5 minutes', 'r300');
+    } finally { _voicePlay = keep; _timerSettings.voiceMine = keepM; }
+    return JSON.stringify(played);
+  })()`));
+  assert.deepEqual(r, ['r300', 'r10']);
+});
