@@ -4444,3 +4444,56 @@ test('Résultats d\'un devoir (type A) : la question montre la valeur comptée, 
     assert.equal(byName.ALPHA[tsv[0].indexOf('Note /20')], '15');
   }
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sonneries (v2.171.0) : chaque son du catalogue se joue « à blanc » (blip sans contexte audio),
+// chaque note a une fréquence valide, et les deux menus proposent exactement le catalogue.
+// ─────────────────────────────────────────────────────────────────────────────
+test('sonneries : chaque son se joue, notes valides, durées raisonnables', () => {
+  const r = JSON.parse(ev(`(() => {
+    const bad = [], _h = _sndHz;
+    _sndHz = sp => { const f = _h(sp); if (!(f > 0) && sp !== 0 && sp !== '0' && sp !== '' && sp != null) bad.push(String(sp)); return f; };
+    const out = {};
+    try {
+      for (const t of new Set([..._TIMER_SOUND_TYPES, ..._NOISE_SOUND_TYPES])) {
+        if (t.endsWith('-random')) continue;
+        const calls = []; const blip = (f, st, d, p) => calls.push([f, st, d, p]);
+        const len = _noiseBuildPattern(t, blip);
+        out[t] = { len, n: calls.length, badF: calls.filter(c => !(c[0] > 20 && c[0] < 20000) || !(c[1] >= 0) || !(c[2] > 0) || !(c[3] > 0)).length };
+      }
+    } finally { _sndHz = _h; }
+    return JSON.stringify({ out, bad, A4: _h('A4'), Bb4: _h('Bb4'), Cs5: _h('C#5'), long: [..._SND_LONG_TYPES] });
+  })()`));
+  assert.deepEqual(r.bad, [], 'notes illisibles : ' + r.bad.join(', '));
+  assert.equal(r.A4, 440); assert.ok(Math.abs(r.Bb4 - 466.16) < .01); assert.ok(Math.abs(r.Cs5 - 554.37) < .01);
+  for (const [t, o] of Object.entries(r.out)) {
+    assert.ok(o.len > 0 && Number.isFinite(o.len), t + ' : durée ' + o.len);
+    assert.ok(o.n > 0, t + ' : aucune note');
+    assert.equal(o.badF, 0, t + ' : note hors gamme');
+  }
+  for (const t of r.long.filter(t => t.startsWith('noel-') && t !== 'noel-random')) assert.ok(r.out[t].len >= 5 && r.out[t].len <= 12, t + ' : ' + r.out[t].len.toFixed(1) + ' s');
+});
+
+test('sonneries : les menus du sonomètre et du minuteur proposent exactement le catalogue', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
+  const opts = id => { const m = new RegExp('<select id="' + id + '"[\\s\\S]*?</select>').exec(html); return [...m[0].matchAll(/<option value="([^"]+)"/g)].map(x => x[1]); };
+  assert.deepEqual(opts('noise-sound-type').sort(), JSON.parse(ev('JSON.stringify(_NOISE_SOUND_TYPES)')).sort());
+  assert.deepEqual(opts('timer-sound-type').sort(), JSON.parse(ev('JSON.stringify(_TIMER_SOUND_TYPES)')).sort());
+});
+
+test('sonneries : anciens sons classiques convertis, tirage au hasard parmi les sons classiques', () => {
+  const r = JSON.parse(ev(`(() => {
+    const keepT = _timerSettings.soundType, keepN = _noiseSettings.soundType, out = {};
+    for (const t of ['bell', 'beep', 'chime', 'alarm', 'digital', 'gong', 'cuckoo']) { timerSetSoundType(t); noiseSetSoundType(t); out[t] = [_timerSettings.soundType, _noiseSettings.soundType]; }
+    _timerSettings.soundType = keepT; _noiseSettings.soundType = keepN;
+    const picks = new Set(); for (let i = 0; i < 200; i++) picks.add(_resolveTimerSoundType('classic-random'));
+    return JSON.stringify({ out, picks: [...picks], classic: _SND_CLASSIC_TYPES, def: NOISE_DEFAULTS.soundType,
+      len: _noiseBuildPattern('classic-random', () => {}), unknown: _noiseBuildPattern('inconnu', () => {}) });
+  })()`));
+  for (const [old, [t, n]] of Object.entries(r.out)) {
+    assert.ok(r.classic.includes(t) && t === n, old + ' → ' + t + ' / ' + n);
+  }
+  assert.ok(r.picks.every(p => r.classic.includes(p)) && r.picks.length >= 5, 'tirage : ' + r.picks.join(', '));
+  assert.equal(r.def, 'tubular');
+  assert.ok(r.len > 0 && r.unknown > 0);
+});
