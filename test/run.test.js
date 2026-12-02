@@ -4471,7 +4471,54 @@ test('sonneries : chaque son se joue, notes valides, durées raisonnables', () =
     assert.ok(o.n > 0, t + ' : aucune note');
     assert.equal(o.badF, 0, t + ' : note hors gamme');
   }
-  for (const t of r.long.filter(t => t.startsWith('noel-') && t !== 'noel-random')) assert.ok(r.out[t].len >= 5 && r.out[t].len <= 12, t + ' : ' + r.out[t].len.toFixed(1) + ' s');
+  for (const t of r.long.filter(t => t !== 'westminster' && !t.endsWith('-random') && t !== 'saison-auto')) assert.ok(r.out[t] && r.out[t].len >= 5 && r.out[t].len <= 12, t + ' : ' + (r.out[t] ? r.out[t].len.toFixed(1) + ' s' : 'absent des menus'));
+});
+
+// Sonneries des saisons (v2.174.0) : la période du jour suit les dates réglées, Pâques et Mardi gras
+// sont calculés, chaque période se désactive, le reste de l'année tire les jeux vidéo rétro, et chaque
+// période ne propose que des airs qui existent.
+test('sonneries des saisons : période du jour, Pâques, Carnaval, réglages', () => {
+  const r = JSON.parse(ev(`(() => {
+    const def = { starts: {}, ends: {}, off: {} };
+    for (const S0 of _SND_SEASONS) { def.starts[S0.k] = _sndParseDM(S0.start); def.ends[S0.k] = _sndParseDM(S0.end); }
+    const at = (y, m, d, pr, vac) => _sndSeasonOf(new Date(y, m - 1, d, 10), pr || def, vac || []).k;
+    const toussaint = [{ debut: '2026-10-17', fin: '2026-11-01' }];
+    const easter = [2024, 2025, 2026, 2027, 2038].map(y => { const e = _sndEaster(y); return y + '-' + (e.getMonth() + 1) + '-' + e.getDate(); });
+    const days = {
+      rentree: at(2026, 9, 1), finAout: at(2026, 8, 24), automne: at(2026, 10, 10), halloween: at(2026, 10, 31), toussaint: at(2026, 11, 4), novembre: at(2026, 11, 5),
+      noel: at(2026, 12, 2), nouvelan: at(2026, 12, 30), janvier: at(2027, 1, 10), hiver: at(2027, 1, 25), carnaval: at(2026, 2, 17), cendres: at(2026, 2, 18),
+      printemps: at(2026, 3, 25), paques: at(2026, 4, 2), poisson: at(2026, 4, 1), apresPaques: at(2026, 4, 12), avril: at(2026, 4, 13), mai: at(2026, 5, 9), musique: at(2026, 6, 19), dimanche21: at(2026, 6, 21), ete: at(2026, 6, 20), juin: at(2026, 6, 10), juillet: at(2026, 7, 20),
+    };
+    const off = { starts: def.starts, ends: def.ends, off: { halloween: true, poisson: true } };
+    const moved = { starts: { ...def.starts, rentree: 901 }, ends: def.ends, off: {} };
+    const unknown = [];
+    for (const P of [..._SND_SEASONS, ..._SND_FEASTS]) for (const t of P.types) if (!_SND_PATTERNS[t] || !_TIMER_SOUND_TYPES.includes(t) || !_NOISE_SOUND_TYPES.includes(t)) unknown.push(t);
+    const used = new Set([..._SND_SEASONS, ..._SND_FEASTS].flatMap(P => P.types));
+    const unused = _SND_SEASON_TYPES.filter(t => !used.has(t));
+    const picks = new Set(); for (let i = 0; i < 100; i++) picks.add(_sndSeasonPick(new Date(2026, 9, 31)));
+    const vacs = { avant: at(2026, 10, 9, null, toussaint), semaineAvant: at(2026, 10, 12, null, toussaint), vendredi: at(2026, 10, 16, null, toussaint), retour: at(2026, 11, 3, null, toussaint), sansVac: at(2026, 10, 12),
+      poissonSamedi: at(2028, 4, 1), poissonVendredi: at(2028, 3, 31) };
+    return JSON.stringify({ easter, days, vacs, offH: at(2026, 10, 31, off), offP: at(2026, 4, 1, off), moved: [at(2026, 8, 28, moved), at(2026, 9, 2, moved)],
+      parse: ['25/08', '1/9', '31/02', '00/05', 'abc', '15.06'].map(_sndParseDM), fmt: _sndFmtDM(825), unknown, unused, picks: [...picks],
+      resolved: _TIMER_SOUND_TYPES.includes(_resolveTimerSoundType('saison-auto')) ? 'ok' : 'ko',
+      ordinary: [...new Set(Array.from({ length: 60 }, () => _sndSeasonPick(new Date(2026, 10, 10))))].sort(),
+      noiseLen: _noiseBuildPattern('saison-auto', () => {}) });
+  })()`));
+  assert.deepEqual(r.easter, ['2024-3-31', '2025-4-20', '2026-4-5', '2027-3-28', '2038-4-25']);
+  assert.deepEqual(r.days, { rentree: 'rentree', finAout: 'ordinaire', automne: 'automne', halloween: 'halloween', toussaint: 'halloween', novembre: 'ordinaire',
+    noel: 'noel', nouvelan: 'nouvelan', janvier: 'nouvelan', hiver: 'hiver', carnaval: 'carnaval', cendres: 'ordinaire',
+    printemps: 'printemps', paques: 'paques', poisson: 'poisson', apresPaques: 'paques', avril: 'printemps', mai: 'mai', musique: 'musique', dimanche21: 'ete', ete: 'ete', juin: 'ordinaire', juillet: 'ordinaire' });
+  assert.deepEqual(r.vacs, { avant: 'automne', semaineAvant: 'halloween', vendredi: 'halloween', retour: 'halloween', sansVac: 'automne', poissonSamedi: 'printemps', poissonVendredi: 'poisson' },
+    'Halloween presque entier pendant la Toussaint : la semaine de classe avant ; 1er avril un samedi : le vendredi');
+  assert.equal(r.offH, 'ordinaire'); assert.equal(r.offP, 'paques');
+  assert.deepEqual(r.moved, ['ordinaire', 'rentree']);
+  assert.deepEqual(r.parse, [825, 901, null, null, null, 615]); assert.equal(r.fmt, '25/08');
+  assert.deepEqual(r.unknown, []);
+  assert.deepEqual(r.unused, ['anniversaire'], 'seul « Joyeux anniversaire » est hors calendrier');
+  assert.ok(r.picks.length >= 3 && r.picks.every(t => t.startsWith('halloween-')), r.picks.join(', '));
+  assert.equal(r.resolved, 'ok');
+  assert.deepEqual(r.ordinary, ['mario', 'pacman', 'tetris'], 'en période ordinaire : les jeux vidéo rétro');
+  assert.ok(r.noiseLen > 0);
 });
 
 test('sonneries : les menus du sonomètre et du minuteur proposent exactement le catalogue', () => {

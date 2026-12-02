@@ -228,7 +228,7 @@ window.__dynRun = async function (only) {
     ['snapPos', () => openSnapshotsModal('positions')], ['snapInc', () => openSnapshotsModal('incidents')], ['printAll', () => openPrintAllClasses()],
     ['trombiImp', () => openTrombiImport()], ['memo', () => openMemoGame()], ['trombiView', () => openTrombiView()], ['evac', () => openEvacPrint()],
     ['settings', () => openSettingsMenu()], ['backup', () => openBackupSettings()], ['exportNotes', () => openExportNotes()],
-    ['noise', () => openNoiseSettings()], ['timer', () => openTimerSettings()], ['about', () => openAbout()], ['evalPrefs', () => openEvalPrefs()],
+    ['noise', () => openNoiseSettings()], ['timer', () => openTimerSettings()], ['timerSeasons', () => { openTimerSettings(); document.getElementById('timer-sound-type').value = 'saison-auto'; _sndSeasonRender(); document.querySelector('.snd-season-ed[data-for="timer"]').open = true; }], ['about', () => openAbout()], ['evalPrefs', () => openEvalPrefs()],
     ['newEval', () => openNewEvalModal()], ['evalImport', () => _evalImportOpen()], ['disc', () => openDisciplinesModal()], ['comps', () => openCompetencesManager()],
     ['conseil', () => openConseilMentions()], ['journal', () => openJournal()], ['adjLib', () => openAdjustPresets('prefs')],
     ['comLib', () => openCommentLibrary('prefs')], ['collect', () => openCollectPatternsModal()],
