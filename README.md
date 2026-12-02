@@ -169,7 +169,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 
 ### Outils de classe
 - 🎙 **Sonomètre** : alerte visuelle et sonore quand le niveau reste trop élevé, seuil calibrable, fenêtre toujours au premier plan pour le vidéoprojecteur. Analyse locale, rien n'est enregistré.
-- ⏲ **Minuteur** : durées prédéfinies ou libres, annonces vocales (avec ta propre voix si tu l'importes), sonneries au choix — sons classiques, jeux rétro, musiques de Noël et des airs du domaine public pour chaque moment de l'année (rentrée, Halloween, hiver, Nouvel An, Carnaval, printemps, Pâques, fin d'année…), ou « 🗓 Au fil de l'année » qui choisit selon la date —, fenêtre flottante.
+- ⏲ **Minuteur** : durées prédéfinies ou libres, annonces vocales (avec ta propre voix si tu l'importes), sonneries au choix — sons classiques, jeux rétro, musiques de Noël et des airs du domaine public pour chaque moment de l'année (rentrée, Halloween, hiver, Nouvel An, Carnaval, printemps, Pâques, fin d'année…), ou « 🗓 Au fil de l'année » qui choisit selon la date, en tenant compte des vacances officielles de ta zone scolaire —, fenêtre flottante.
 - 🎲 **Interroger** un élève au hasard, avec une carte qui surgit de sa place.
 
 ### Impressions

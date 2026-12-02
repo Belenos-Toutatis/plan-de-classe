@@ -4521,6 +4521,36 @@ test('sonneries des saisons : période du jour, Pâques, Carnaval, réglages', (
   assert.ok(r.noiseLen > 0);
 });
 
+// Vacances officielles (v2.175.0) : la zone scolaire suffit — calendrier du ministère embarqué, jours fériés.
+test('vacances officielles : zone scolaire, jours fériés, chargement, calendrier à jour', () => {
+  setState({ classes: {}, eleves: {}, vacancesZone: 'A', vacances: [{ debut: '2026-06-05', fin: '2026-06-05', nom: 'Pont' }] });
+  const r = JSON.parse(ev(`(() => {
+    const L = _vacList();
+    const tous = L.find(v => v.debut === '2026-10-17');
+    const school = (y, m, d) => _sndSchoolDay(new Date(y, m - 1, d), L);
+    return JSON.stringify({ n: L.length, tous, manual: L.some(v => v.nom === 'Pont'), sorted: L.every((v, i) => !i || L[i - 1].debut <= v.debut),
+      halloween: _sndSeasonOf(new Date(2026, 9, 13), { starts: Object.fromEntries(_SND_SEASONS.map(S0 => [S0.k, _sndParseDM(S0.start)])), ends: Object.fromEntries(_SND_SEASONS.map(S0 => [S0.k, _sndParseDM(S0.end)])), off: {} }).k,
+      days: [school(2026, 10, 16), school(2026, 10, 19), school(2026, 11, 11), school(2027, 5, 6), school(2027, 5, 7), school(2027, 5, 17), school(2026, 6, 5), school(2026, 6, 8)],
+      zones: _VAC_ZONES.map(z => z[0]).filter(z => !_VAC_OFFICIAL[z] || !_VAC_OFFICIAL[z].length),
+      bad: Object.entries(_VAC_OFFICIAL).flatMap(([z, l]) => l.filter(([a, b]) => !(_rotDate(a) && _rotDate(b) && a <= b)).map(v => z + ' ' + v.join(' '))),
+      lastABC: ['A', 'B', 'C'].map(z => _VAC_OFFICIAL[z][_VAC_OFFICIAL[z].length - 1][1]) });
+  })()`));
+  assert.deepEqual(r.tous, { debut: '2026-10-17', fin: '2026-11-01', nom: 'Toussaint', officiel: true });
+  assert.ok(r.manual && r.sorted && r.n > 15);
+  assert.equal(r.halloween, 'halloween', 'zone A : la semaine avant la Toussaint joue Halloween');
+  assert.deepEqual(r.days, [true, false, false, false, false, false, false, true], 'vendredi avant la Toussaint en classe ; Toussaint, 11 novembre, Ascension et son pont, lundi de Pentecôte, pont saisi à la main : pas de classe');
+  assert.deepEqual(r.zones, []); assert.deepEqual(r.bad, []);
+  // Le calendrier embarqué doit couvrir au moins huit mois devant nous : sinon, le relever à nouveau sur
+  // data.education.gouv.fr (jeu « fr-en-calendrier-scolaire ») — cf. _VAC_OFFICIAL.
+  const horizon = new Date(Date.now() + 240 * 864e5).toISOString().slice(0, 10);
+  for (const last of r.lastABC) assert.ok(last >= horizon, 'calendrier officiel à rafraîchir : il s\'arrête au ' + last);
+  // Une zone inconnue est retirée au chargement ; l'import l'accepte (texte simple).
+  setState({ classes: {}, eleves: {}, vacancesZone: 'Atlantide' });
+  ev('postLoadHook()');
+  assert.equal(get('S.vacancesZone'), null);
+  assert.equal(ev(`_validateImport({ classes: {}, eleves: {}, vacancesZone: 'B' })`), null);
+});
+
 test('sonneries : les menus du sonomètre et du minuteur proposent exactement le catalogue', () => {
   const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
   const opts = id => { const m = new RegExp('<select id="' + id + '"[\\s\\S]*?</select>').exec(html); return [...m[0].matchAll(/<option value="([^"]+)"/g)].map(x => x[1]); };

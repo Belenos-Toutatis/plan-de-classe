@@ -10365,11 +10365,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.174.0';
+const APP_VERSION    = '2.175.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-02T23:11:53Z';
+const APP_BUILD_DATE = '2026-12-02T23:23:42Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -11084,6 +11084,8 @@ function postLoadHook() {
   if (!Array.isArray(S.userLinks)) S.userLinks = []; // Liens externes utilisateur (ENT, Pronote…)
   // Vacances (v2.170.0, décalage automatique) : tableau facultatif ; tout autre type est écarté.
   if (S.vacances !== undefined && !Array.isArray(S.vacances)) delete S.vacances;
+  // Zone scolaire (v2.175.0) : une des zones du calendrier officiel embarqué, sinon retirée.
+  if (S.vacancesZone !== undefined && !(typeof S.vacancesZone === 'string' && Object.prototype.hasOwnProperty.call(_VAC_OFFICIAL, S.vacancesZone))) delete S.vacancesZone;
   // 🧠 Progression du jeu de mémorisation, par élève : { b: boîte 0..4, ok, ko, t: 'YYYY-MM-DD' }.
   if (!S.memoProgress || typeof S.memoProgress !== 'object' || Array.isArray(S.memoProgress)) S.memoProgress = {};
   for (const [k, v] of Object.entries(S.memoProgress)) {
@@ -13146,11 +13148,65 @@ function _rotDate(k) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(k || ''); retu
 function _rotKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function _rotAddDays(k, n) { const d = _rotDate(k); d.setDate(d.getDate() + n); return _rotKey(d); }
 function _rotMonday(k) { const d = _rotDate(k); if (!d) return null; d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return _rotKey(d); }
-// Vacances valides (S.vacances, pour tout l'établissement), triées
-function _vacList() {
+// Calendrier scolaire OFFICIEL, embarqué (l'app marche hors ligne et sa CSP ne laisse sortir que vers
+// GitHub) : jeu de données « Calendrier scolaire » du ministère (data.education.gouv.fr,
+// fr-en-calendrier-scolaire), relevé le 2026-12-03, années 2025-2026 à 2027-2028. Dates de jours de
+// VACANCES, du premier au dernier inclus (le jeu donne la reprise des cours : on garde la veille) ;
+// population « élèves », second degré pour la Polynésie. Pour la dernière année, seul le début de l'été
+// est publié : fin posée au 31 août. Demande de l'utilisateur (2026-12-03) : « les vacances devraient se
+// régler toutes seules […] juste un bouton de sélection des zones scolaires ». ⚠️ À rafraîchir quand le
+// ministère publie l'année suivante (un test échoue quand il reste moins de huit mois de calendrier).
+const _VAC_OFFICIAL = {
+  'A': [['2025-10-18', '2025-11-02', 'Toussaint'], ['2025-12-20', '2026-01-04', 'Noël'], ['2026-02-07', '2026-02-22', 'Hiver'], ['2026-04-04', '2026-04-19', 'Printemps'], ['2026-05-14', '2026-05-17', 'Ascension'], ['2026-07-04', '2026-08-31', 'Été'], ['2026-10-17', '2026-11-01', 'Toussaint'], ['2026-12-19', '2027-01-03', 'Noël'], ['2027-02-13', '2027-02-28', 'Hiver'], ['2027-04-10', '2027-04-25', 'Printemps'], ['2027-05-07', '2027-05-07', 'Ascension'], ['2027-07-03', '2027-09-01', 'Été'], ['2027-10-23', '2027-11-07', 'Toussaint'], ['2027-12-18', '2028-01-02', 'Noël'], ['2028-02-19', '2028-03-05', 'Hiver'], ['2028-04-22', '2028-05-08', 'Printemps'], ['2028-05-25', '2028-05-28', 'Ascension'], ['2028-07-04', '2028-08-31', 'Été']],
+  'B': [['2025-10-18', '2025-11-02', 'Toussaint'], ['2025-12-20', '2026-01-04', 'Noël'], ['2026-02-14', '2026-03-01', 'Hiver'], ['2026-04-11', '2026-04-26', 'Printemps'], ['2026-05-14', '2026-05-17', 'Ascension'], ['2026-07-04', '2026-08-31', 'Été'], ['2026-10-17', '2026-11-01', 'Toussaint'], ['2026-12-19', '2027-01-03', 'Noël'], ['2027-02-20', '2027-03-07', 'Hiver'], ['2027-04-17', '2027-05-02', 'Printemps'], ['2027-05-07', '2027-05-07', 'Ascension'], ['2027-07-03', '2027-09-01', 'Été'], ['2027-10-23', '2027-11-07', 'Toussaint'], ['2027-12-18', '2028-01-02', 'Noël'], ['2028-02-05', '2028-02-20', 'Hiver'], ['2028-04-08', '2028-04-23', 'Printemps'], ['2028-05-25', '2028-05-28', 'Ascension'], ['2028-07-04', '2028-08-31', 'Été']],
+  'C': [['2025-10-18', '2025-11-02', 'Toussaint'], ['2025-12-20', '2026-01-04', 'Noël'], ['2026-02-21', '2026-03-08', 'Hiver'], ['2026-04-18', '2026-05-03', 'Printemps'], ['2026-05-14', '2026-05-17', 'Ascension'], ['2026-07-04', '2026-08-31', 'Été'], ['2026-10-17', '2026-11-01', 'Toussaint'], ['2026-12-19', '2027-01-03', 'Noël'], ['2027-02-06', '2027-02-21', 'Hiver'], ['2027-04-03', '2027-04-18', 'Printemps'], ['2027-05-07', '2027-05-07', 'Ascension'], ['2027-07-03', '2027-09-01', 'Été'], ['2027-10-23', '2027-11-07', 'Toussaint'], ['2027-12-18', '2028-01-02', 'Noël'], ['2028-02-12', '2028-02-27', 'Hiver'], ['2028-04-15', '2028-05-01', 'Printemps'], ['2028-05-25', '2028-05-28', 'Ascension'], ['2028-07-04', '2028-08-31', 'Été']],
+  'Corse': [['2025-10-18', '2025-11-02', 'Toussaint'], ['2025-12-20', '2026-01-04', 'Noël'], ['2026-02-14', '2026-03-01', 'Hiver'], ['2026-04-11', '2026-04-26', 'Printemps'], ['2026-05-15', '2026-05-15', 'Ascension'], ['2026-07-04', '2026-09-02', 'Été'], ['2026-10-17', '2026-11-01', 'Toussaint'], ['2026-12-19', '2027-01-03', 'Noël'], ['2027-02-13', '2027-02-28', 'Hiver'], ['2027-04-10', '2027-04-25', 'Printemps'], ['2027-05-07', '2027-05-09', 'Ascension']],
+  'Guadeloupe': [['2025-10-17', '2025-11-01', 'Toussaint'], ['2025-12-19', '2026-01-03', 'Noël'], ['2026-02-06', '2026-02-21', 'Carnaval'], ['2026-04-01', '2026-04-18', 'Pâques'], ['2026-07-03', '2026-08-30', 'Été'], ['2026-10-16', '2026-11-01', 'Toussaint'], ['2026-12-18', '2027-01-02', 'Noël'], ['2027-02-05', '2027-02-20', 'Carnaval'], ['2027-03-24', '2027-04-10', 'Pâques']],
+  'Guyane': [['2025-10-17', '2025-11-01', 'Toussaint'], ['2025-12-19', '2026-01-03', 'Noël'], ['2026-02-06', '2026-02-21', 'Carnaval'], ['2026-03-31', '2026-04-14', 'Pâques'], ['2026-05-13', '2026-05-16', 'Ascension'], ['2026-07-03', '2026-08-30', 'Été'], ['2026-10-16', '2026-11-01', 'Toussaint'], ['2026-12-18', '2027-01-02', 'Noël'], ['2027-02-05', '2027-02-16', 'Carnaval'], ['2027-03-24', '2027-04-10', 'Pâques'], ['2027-04-28', '2027-05-08', 'Ascension']],
+  'Martinique': [['2025-10-17', '2025-11-01', 'Toussaint'], ['2025-12-19', '2026-01-03', 'Noël'], ['2026-02-06', '2026-02-21', 'Carnaval'], ['2026-04-01', '2026-04-18', 'Pâques'], ['2026-05-13', '2026-05-16', 'Ascension'], ['2026-07-03', '2026-08-30', 'Été'], ['2026-10-19', '2026-11-01', 'Toussaint'], ['2026-12-18', '2027-01-02', 'Noël'], ['2027-02-05', '2027-02-20', 'Carnaval'], ['2027-03-23', '2027-03-30', 'Pâques'], ['2027-05-05', '2027-05-08', 'Ascension']],
+  'Mayotte': [['2025-10-11', '2025-10-26', 'Toussaint'], ['2025-12-13', '2026-01-11', 'Noël'], ['2026-02-28', '2026-03-08', 'Carnaval'], ['2026-04-30', '2026-05-17', 'Printemps'], ['2026-07-04', '2026-08-23', 'Été'], ['2026-10-10', '2026-10-25', 'Toussaint'], ['2026-12-12', '2027-01-10', 'Noël'], ['2027-02-20', '2027-03-07', 'Carnaval'], ['2027-04-30', '2027-05-17', 'Printemps'], ['2027-07-10', '2027-08-22', 'Été'], ['2027-10-09', '2027-10-24', 'Toussaint'], ['2027-12-11', '2028-01-09', 'Noël'], ['2028-02-19', '2028-03-05', 'Carnaval'], ['2028-04-29', '2028-05-14', 'Printemps'], ['2028-07-08', '2028-08-20', 'Été']],
+  'Polynésie': [['2025-09-12', '2025-09-20', 'Septembre'], ['2025-10-24', '2025-11-08', 'Novembre'], ['2025-12-12', '2026-01-10', 'Noël'], ['2026-02-13', '2026-02-21', 'Février'], ['2026-03-27', '2026-04-11', 'Pâques'], ['2026-05-22', '2026-05-30', 'Mai'], ['2026-07-03', '2026-08-09', 'Été'], ['2026-09-11', '2026-09-19', 'Septembre'], ['2026-10-23', '2026-11-07', 'Novembre'], ['2026-12-11', '2027-01-09', 'Noël'], ['2027-02-12', '2027-02-20', 'Février'], ['2027-03-26', '2027-04-10', 'Pâques'], ['2027-05-14', '2027-05-22', 'Mai'], ['2027-07-02', '2027-08-22', 'Été'], ['2027-09-24', '2027-10-02', 'Septembre'], ['2027-11-05', '2027-11-13', 'Novembre'], ['2027-12-17', '2028-01-15', 'Noël'], ['2028-02-18', '2028-03-04', 'Février'], ['2028-04-07', '2028-04-16', 'Pâques'], ['2028-05-19', '2028-05-27', 'Mai'], ['2028-07-07', '2028-08-20', 'Été']],
+  'Réunion': [['2025-10-11', '2025-10-26', 'Vacances après 1ère période'], ['2025-12-19', '2026-01-20', 'Été austral'], ['2026-02-28', '2026-03-15', 'Vacances après 3ème période'], ['2026-05-02', '2026-05-17', 'Vacances après 4ème période'], ['2026-07-04', '2026-08-17', 'Hiver austral'], ['2026-10-10', '2026-10-25', 'Vacances après 1ère période'], ['2026-12-19', '2027-01-31', 'Été austral'], ['2027-03-16', '2027-03-29', 'Vacances après 3ème période'], ['2027-05-05', '2027-05-18', 'Vacances après 4ème période'], ['2027-07-03', '2027-08-31', 'Hiver austral']],
+  'SPM': [['2025-10-20', '2025-11-01', 'Toussaint'], ['2025-12-18', '2026-01-03', 'Noël'], ['2026-02-12', '2026-02-28', 'Hiver'], ['2026-04-09', '2026-04-25', 'Printemps'], ['2026-05-12', '2026-05-16', 'Ascension'], ['2026-07-01', '2026-08-31', 'Été'], ['2026-10-19', '2026-10-31', 'Toussaint'], ['2026-12-17', '2027-01-02', 'Noël'], ['2027-02-18', '2027-03-06', 'Hiver'], ['2027-04-15', '2027-05-01', 'Printemps'], ['2027-05-04', '2027-05-08', 'Ascension'], ['2027-06-30', '2027-08-31', 'Été']],
+};
+const _VAC_ZONES = [['A', 'Zone A'], ['B', 'Zone B'], ['C', 'Zone C'], ['Corse', 'Corse'], ['Guadeloupe', 'Guadeloupe'], ['Guyane', 'Guyane'],
+  ['Martinique', 'Martinique'], ['Mayotte', 'Mayotte'], ['Polynésie', 'Polynésie française'], ['Réunion', 'La Réunion'], ['SPM', 'Saint-Pierre-et-Miquelon']];
+// Zone scolaire de l'établissement (S.vacancesZone), '' si aucune.
+const _vacZone = () => (typeof S.vacancesZone === 'string' && Object.prototype.hasOwnProperty.call(_VAC_OFFICIAL, S.vacancesZone)) ? S.vacancesZone : '';
+function _vacOfficial(z) { return (Object.prototype.hasOwnProperty.call(_VAC_OFFICIAL, z) ? _VAC_OFFICIAL[z] : []).map(([debut, fin, nom]) => ({ debut, fin, nom, officiel: true })); }
+// Vacances saisies à la main (S.vacances), valides
+function _vacManual() {
   return (Array.isArray(S.vacances) ? S.vacances : [])
-    .filter(v => v && _rotDate(v.debut) && _rotDate(v.fin) && v.debut <= v.fin)
-    .sort((a, b) => a.debut.localeCompare(b.debut));
+    .filter(v => v && _rotDate(v.debut) && _rotDate(v.fin) && v.debut <= v.fin);
+}
+// Toutes les vacances de l'établissement : celles de sa zone (calendrier officiel) + celles saisies à la main, triées
+function _vacList() {
+  return [..._vacOfficial(_vacZone()), ..._vacManual()].sort((a, b) => a.debut.localeCompare(b.debut));
+}
+function _vacSetZone(z) {
+  z = Object.prototype.hasOwnProperty.call(_VAC_OFFICIAL, z) ? z : '';
+  if (z === _vacZone()) return;
+  pushUndo();
+  if (z) S.vacancesZone = z; else delete S.vacancesZone;
+  save();
+  _sndSeasonRender();
+  if (document.getElementById('mrotate')?.classList.contains('on') && typeof _rotRenderOptions === 'function') _rotRenderOptions();
+  toast(z ? '📅 Vacances officielles : ' + (_VAC_ZONES.find(x => x[0] === z) || [, z])[1] : '📅 Plus de zone scolaire : seules les vacances saisies à la main comptent');
+}
+// Choix de la zone + ce que couvre le calendrier embarqué (partagé par le réglage des sonneries et le ⤵ décalage).
+function _vacZoneHTML() {
+  const z = _vacZone();
+  let h = '<div class="rot-vac"><span>Zone scolaire</span> <select aria-label="Zone scolaire" onchange="_vacSetZone(this.value)"><option value="">Aucune (vacances saisies à la main)</option>'
+    + _VAC_ZONES.map(([k, l]) => '<option value="' + _escAttr(k) + '"' + (k === z ? ' selected' : '') + '>' + _esc(l) + '</option>').join('') + '</select></div>';
+  if (z) {
+    const list = _VAC_OFFICIAL[z], last = list[list.length - 1][1], today = _rotKey(new Date());
+    const fmt = k => { const d = _rotDate(k); return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
+    const next = list.find(v => v[1] >= today);
+    h += last < today
+      ? '<div class="clf-note" style="color:var(--warn-fg)">⚠️ Le calendrier officiel de l\'application s\'arrête au ' + fmt(last) + ' : mets l\'application à jour (🆕), ou ajoute les vacances à la main ci-dessous.</div>'
+      : '<div class="clf-note">Calendrier officiel du ministère, jusqu\'au ' + fmt(last) + (next ? ' — prochaines vacances : ' + _esc(next[2]) + ', du ' + fmt(next[0]) + ' au ' + fmt(next[1]) : '') + '. Les jours fériés comptent aussi.</div>';
+  }
+  return h;
 }
 // Une semaine (lundi `w`) est-elle entièrement en vacances (du lundi au vendredi) ?
 function _rotWeekAllVac(w, vac) {
@@ -13262,7 +13318,7 @@ function openRotateDialog() {
     every: rot.every > 0 ? rot.every : 0,
     everyN: rot.every > 0 ? rot.every : 3,
     count: rot.count === 'cal' ? 'cal' : 'appel',
-    vac: _vacList().map(v => ({ ...v })),
+    vac: _vacManual().map(v => ({ ...v })),
   };
   _rotShow = 'after';
   _rotRenderOptions();
@@ -13287,8 +13343,9 @@ function _rotRenderOptions() {
     h += `<div class="rot-vac" style="margin-top:6px"><input type="number" id="mrotate-every" min="1" max="20" value="${o.every}" style="width:64px" aria-label="Nombre de semaines de cours" onchange="_rotSetEvery(this.value)"> <span>semaines de cours, comptées :</span></div>`;
     h += `<div class="ip-seg" style="flex-wrap:wrap">${seg('count', 'appel', 'avec un appel de la classe', "Une semaine compte si au moins un appel de la classe y est enregistré : vacances et semaines sans cours ne comptent pas")}${seg('count', 'cal', 'hors vacances', 'Toutes les semaines, sauf celles entièrement en vacances (dates ci-dessous)')}</div>`;
     if (o.count === 'cal') {
-      h += `<div class="clf-hint" style="margin:8px 0 3px">Vacances <small>(pour toutes les classes)</small></div>`;
-      h += (o.vac.length ? '' : '<div class="clf-note" style="margin:2px 0">Aucune période : toutes les semaines compteront.</div>')
+      h += `<div class="clf-hint" style="margin:8px 0 3px">Vacances <small>(pour toutes les classes)</small></div>` + _vacZoneHTML();
+      h += `<div class="clf-note" style="margin:6px 0 2px">${_vacZone() ? 'Autres jours sans cours (facultatif) :' : (o.vac.length ? 'Vacances saisies à la main :' : 'Aucune période : toutes les semaines compteront.')}</div>`;
+      h += ''
         + o.vac.map((v, i) => `<div class="rot-vac"><input type="date" value="${_escAttr(v.debut || '')}" aria-label="Début des vacances" onchange="_rotVacSet(${i},'debut',this.value)"> → <input type="date" value="${_escAttr(v.fin || '')}" aria-label="Fin des vacances" onchange="_rotVacSet(${i},'fin',this.value)"> <input type="text" maxlength="30" placeholder="Toussaint" value="${_escAttr(v.nom || '')}" aria-label="Nom des vacances" style="width:120px" onchange="_rotVacSet(${i},'nom',this.value)"> <button type="button" class="btn btn-g btn-sm" onclick="_rotVacDel(${i})" aria-label="Retirer cette période">✕</button></div>`).join('')
         + `<button type="button" class="btn btn-g btn-sm" style="margin-top:4px" onclick="_rotVacAdd()">＋ Ajouter une période</button>`;
     }
@@ -44715,12 +44772,19 @@ function _sndSeasonSave(pr) {
   for (const P of [..._SND_SEASONS, ..._SND_FEASTS]) if (pr.off[P.k]) o.off[P.k] = true;
   try { localStorage.setItem('planClasse_sndSeasons', JSON.stringify(o)); } catch (_) {}
 }
-// Jours de classe : du lundi au vendredi, hors vacances de l'établissement (S.vacances, les mêmes que
-// pour le ⤵ décalage des places). Demande de l'utilisateur (2026-12-02) : une période qui tombe presque
+// Jours de classe : du lundi au vendredi, hors jours fériés et vacances de l'établissement (_vacList : zone
+// officielle + saisies à la main, les mêmes que pour le ⤵ décalage des places). Demande de l'utilisateur (2026-12-02) : une période qui tombe presque
 // entièrement pendant les vacances (Halloween et la Toussaint) doit pouvoir être entendue en classe.
+// Jours fériés (métropole) : fixes, plus lundi de Pâques, Ascension et lundi de Pentecôte.
+function _frHoliday(d) {
+  const md = (d.getMonth() + 1) * 100 + d.getDate();
+  if ([101, 501, 508, 714, 815, 1101, 1111, 1225].includes(md)) return true;
+  const E = _sndEaster(d.getFullYear()), n = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - E) / 864e5);
+  return n === 1 || n === 39 || n === 50;
+}
 function _sndSchoolDay(d, vac) {
   const w = d.getDay();
-  if (w === 0 || w === 6) return false;
+  if (w === 0 || w === 6 || _frHoliday(d)) return false;
   const k = _rotKey(d);
   return !vac.some(v => k >= v.debut && k <= v.fin);
 }
@@ -44786,9 +44850,11 @@ function _sndSeasonRender() {
       + '<div class="snd-season-feasts">' + _SND_FEASTS.map(F => '<label>' + chk(F) + ' ' + _esc(F.label) + '</label>').join('') + '</div>'
       + '<button class="btn btn-g btn-sm" style="margin-top:4px" onclick="_sndSeasonReset()">↺ Dates par défaut</button>'
       + '<div class="tool-h" style="margin-top:10px">Vacances de l\'établissement</div>'
-      + '<div class="clf-note">Une période presque entièrement en vacances (moins d\'une semaine de classe, comme Halloween et la Toussaint) prend aussi la semaine de classe qui la précède ; le 1er avril ou le 21 juin, un week-end ou en vacances, passe au dernier jour de classe avant. Les mêmes vacances servent au ⤵ décalage des places.</div>'
+      + '<div class="clf-note">Une période presque entièrement en vacances (moins d\'une semaine de classe, comme Halloween et la Toussaint) prend aussi la semaine de classe qui la précède ; le 1er avril ou le 21 juin, un week-end, un jour férié ou en vacances, passe au dernier jour de classe avant. Les mêmes vacances servent au ⤵ décalage des places.</div>'
+      + _vacZoneHTML()
+      + '<div class="clf-note" style="margin-top:6px">' + (_vacZone() ? 'Autres jours sans cours (facultatif) :' : 'Vacances saisies à la main :') + '</div>'
       + (Array.isArray(S.vacances) ? S.vacances : []).map((v, i) => '<div class="rot-vac"><input type="date" value="' + _escAttr(v.debut || '') + '" aria-label="Début des vacances" onchange="_sndVacSet(' + i + ',\'debut\',this.value)"> → <input type="date" value="' + _escAttr(v.fin || '') + '" aria-label="Fin des vacances" onchange="_sndVacSet(' + i + ',\'fin\',this.value)"> <input type="text" maxlength="30" placeholder="Toussaint" value="' + _escAttr(v.nom || '') + '" aria-label="Nom des vacances" style="width:110px" onchange="_sndVacSet(' + i + ',\'nom\',this.value)"> <button type="button" class="btn btn-g btn-sm" onclick="_sndVacDel(' + i + ')" aria-label="Retirer cette période">✕</button></div>').join('')
-      + '<button type="button" class="btn btn-g btn-sm" style="margin-top:4px" onclick="_sndVacAdd()">＋ Ajouter des vacances</button>';
+      + '<button type="button" class="btn btn-g btn-sm" style="margin-top:4px" onclick="_sndVacAdd()">＋ Ajouter une période</button>';
   });
 }
 // Vacances de l'établissement, modifiées d'ici : écrites tout de suite dans S (annulable par Ctrl+Z).
