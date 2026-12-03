@@ -4521,6 +4521,19 @@ test('sonneries des saisons : période du jour, Pâques, Carnaval, réglages', (
   assert.ok(r.noiseLen > 0);
 });
 
+// Réunions (v2.176.0) : les trois zones de texte grandissent avec leur contenu, à la saisie et au rendu.
+test('réunions : « ce que je veux dire » et les notes d\'entretien suivent la longueur du texte', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
+  for (const id of ['rw-reu-ta', 'reu-prep-ta', 'reu-note']) {
+    const m = new RegExp('<textarea id="' + id + '"[^>]*>').exec(html);
+    assert.ok(m, id + ' introuvable');
+    assert.match(m[0], /class="[^"]*\bta-auto\b/, id + ' : classe ta-auto');
+    assert.match(m[0], /oninput="[^"]*_taGrow\(this\)/, id + ' : _taGrow(this) à la saisie');
+  }
+  assert.match(html, /_navBadgeRender\(\);\n  _reuClockTick\(\);\n  _taGrowAll\(wrap\);/, 'renderReunions mesure ses zones au rendu');
+  assert.match(html, /_taGrowAll\(body\);\n  if \(_isFicheWin\(\)\)/, 'la fiche élève mesure ses zones au rendu');
+});
+
 test('erreurs : l\'avertissement « ResizeObserver loop » du navigateur n\'est pas une erreur', () => {
   const r = JSON.parse(ev(`JSON.stringify(['ResizeObserver loop completed with undelivered notifications.', 'ResizeObserver loop limit exceeded', 'TypeError: x is undefined'].map(m => _BENIGN_ERROR_RE.test(m)))`));
   assert.deepEqual(r, [true, true, false]);

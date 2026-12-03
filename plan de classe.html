@@ -2139,6 +2139,8 @@ input.reu-ed{width:100%;height:27px;padding:2px 6px !important}
 .reu-txt{white-space:pre-wrap;max-height:120px;overflow:auto;font-size:.88em;color:var(--ink-deep);border:1px solid var(--rule-line-soft);border-radius:4px;padding:5px 8px}
 .reu-note{width:100%;min-height:76px;resize:vertical}
 .reu-note-sm{min-height:56px}
+/* Zones de texte qui suivent leur contenu (_taGrow, v2.176.0) : pas de barre ni de poignée, la hauteur s'ajuste seule. */
+textarea.ta-auto{overflow-y:hidden;resize:none}
 .reu-pm{font-size:.9em}
 .rex-sum{border:1px solid var(--rule-line);border-radius:var(--radius-md,5px);padding:10px 12px;background:var(--paper);color:var(--ink-deep)}
 .rex-sum b{font-family:var(--font-serif);color:var(--ink-blue)}
@@ -10365,11 +10367,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.175.1';
+const APP_VERSION    = '2.176.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-03T00:33:46Z';
+const APP_BUILD_DATE = '2026-12-03T00:37:27Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -30780,6 +30782,7 @@ function renderReunions() {
   }
   _navBadgeRender();
   _reuClockTick();
+  _taGrowAll(wrap);
 }
 // Horloge de la vue du soir, à côté du titre de l'onglet : heures, minutes, secondes.
 // Calée sur le changement de seconde ; elle s'arrête d'elle-même dès qu'on quitte la vue, et
@@ -31123,10 +31126,31 @@ function _reuFicheEncart(sid) {
   return `<div class="rw-sec rw-reu">
       <div class="rw-h">🤝 Réunion parents — ${_esc(_reuDateShort(r.date))} à ${ts.map(t => _esc(_reuFmtT(t))).join(' et ')}</div>
       ${past ? `<div class="rw-reu-past"><span class="rw-muted">🕓 Entretien du ${_esc(_fmtDateFr(past.date))} :</span> ${_escName(past.note)}</div>` : ''}
-      <textarea id="rw-reu-ta" rows="5" maxlength="2000" placeholder="Ce que je veux dire aux parents : points forts, difficultés, conseils, ce que j'attends de l'élève…" oninput="_reuBilanInput('${rid}','${jsid}',this.value)">${_esc(r.bilans?.[sid] || '')}</textarea>
+      <textarea id="rw-reu-ta" class="ta-auto" rows="5" maxlength="2000" placeholder="Ce que je veux dire aux parents : points forts, difficultés, conseils, ce que j'attends de l'élève…" oninput="_reuBilanInput('${rid}','${jsid}',this.value); _taGrow(this)">${_esc(r.bilans?.[sid] || '')}</textarea>
       <div class="rw-counter-row"><button type="button" class="btn btn-g btn-sm" onclick="_reuBilanInsert('${rid}','${jsid}','rw-reu-ta')" title="Ajoute ses chiffres de la période (moyenne, vie de classe, absences)">＋ Insérer ses résultats</button><span>Enregistré automatiquement · relu le soir de la réunion</span></div>
     </div>`;
 }
+// Zone de texte qui grandit avec son contenu (demande de l'utilisateur, 2026-12-03 : « le cadre que je
+// remplis — ce que je veux dire, les notes d'entretien — doit s'ajuster à la quantité de texte »). La hauteur
+// minimale reste celle de la règle CSS ou de `rows`. Le défilement du conteneur est rétabli : passer par
+// `height:auto` le raccourcit un instant, ce qui faisait sauter la colonne du soir.
+function _taGrow(ta) {
+  if (!ta || !ta.isConnected || !ta.getClientRects().length) return;   // masquée : on la mesurera à l'affichage
+  let sc = ta.parentElement;
+  while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+  const keepSc = sc && sc !== document.body ? sc.scrollTop : null, keepWin = window.scrollY;
+  const cs = getComputedStyle(ta);
+  const extra = cs.boxSizing === 'border-box' ? (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0) : -((parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0));
+  ta.style.height = 'auto';
+  ta.style.height = Math.ceil(ta.scrollHeight + extra) + 'px';
+  if (keepSc != null) sc.scrollTop = keepSc;
+  if (window.scrollY !== keepWin) window.scrollTo(window.scrollX, keepWin);
+}
+function _taGrowAll(root) { (root || document).querySelectorAll?.('textarea.ta-auto').forEach(_taGrow); }
+// Une zone rendue alors qu'elle était masquée (onglet caché) se mesure quand on y entre ; et la largeur
+// change le nombre de lignes : on remesure après un redimensionnement.
+document.addEventListener('focusin', e => { if (e.target?.matches?.('textarea.ta-auto')) _taGrow(e.target); });
+(function () { let tm = 0; window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(() => _taGrowAll(document), 120); }); })();
 function _reuBilanInput(rid, sid, v) {
   const r = _reuGet(rid); if (!r) return;
   _evalArmUndo();
@@ -31142,6 +31166,7 @@ function _reuBilanInsert(rid, sid, taId) {
   const v = ta.value.replace(/\s+$/, '');
   ta.value = v ? v + '\n' + line : line;
   _reuBilanInput(rid, sid, ta.value);
+  _taGrow(ta);
   ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length;
 }
 function _reuTogglePause(t) {
@@ -31477,10 +31502,10 @@ function _reuDetailHTML(r, t) {
       <div>
         <div class="reu-priv">
           <div class="ev-h">✍ Ce que je voulais dire — mini bilan</div>
-          <textarea id="reu-prep-ta" class="reu-note reu-note-sm" maxlength="2000" placeholder="Rien de préparé — tu peux l'écrire ici, ou dans la fiche complète." oninput="_reuBilanInput('${_escJsAttr(r.id)}','${jsid}',this.value)">${_esc(r.bilans?.[sid] || '')}</textarea>
+          <textarea id="reu-prep-ta" class="reu-note reu-note-sm ta-auto" maxlength="2000" placeholder="Rien de préparé — tu peux l'écrire ici, ou dans la fiche complète." oninput="_reuBilanInput('${_escJsAttr(r.id)}','${jsid}',this.value); _taGrow(this)">${_esc(r.bilans?.[sid] || '')}</textarea>
         </div>
         <div class="ev-h">Note d'entretien</div>
-        <textarea id="reu-note" class="reu-note" maxlength="2000" placeholder="Qui est venu, ce qui a été dit, ce qui est convenu…" oninput="_reuNoteInput('${_escJsAttr(t)}',this.value)">${_esc(s.note || '')}</textarea>
+        <textarea id="reu-note" class="reu-note ta-auto" maxlength="2000" placeholder="Qui est venu, ce qui a été dit, ce qui est convenu…" oninput="_reuNoteInput('${_escJsAttr(t)}',this.value); _taGrow(this)">${_esc(s.note || '')}</textarea>
         <div class="reu-acts">
           <span class="ip-seg" role="group" aria-label="État du rendez-vous">${stBtn('', 'À venir')}${stBtn('vu', '✓ Vu')}${stBtn('absent', 'Absent')}</span>
           <button class="btn btn-g btn-sm" onclick="_reuCopyToInfo('${_escJsAttr(t)}')" title="Ajoute la note, datée, à la fin des Informations de l'élève (Ctrl+Z pour annuler)">📋 Recopier dans les Informations</button>
@@ -61360,6 +61385,7 @@ function renderRemarkWriter(focusText) {
   </div>`;
   for (const p of perCodes) { const t = document.getElementById('mrw-rem-' + p); if (t) _rwCounter(p, t.value.length); }
   if (typeof _fichePhotoFill === 'function') _fichePhotoFill(sid);
+  _taGrowAll(body);
   if (_isFicheWin()) { _ficheWinAfterRender(); return; }
   _ficheWinPush({ sid, classId: _rw.classId, periode, did, list: _rw.list, reuId: _rw.reuId });
   // Ouverte depuis une réunion : le curseur va dans le mini bilan.
