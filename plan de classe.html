@@ -569,6 +569,13 @@ html[data-theme="dark"] .td-ghost{background:rgba(30,38,48,.96);color:var(--ink-
 .fmbn-tbl tr.off td{opacity:.6}
 .fmbn-tbl tr.chk td:first-child{box-shadow:inset 3px 0 var(--warn-fg)}
 .fmbn-ph{width:40px;height:40px;object-fit:cover;border-radius:4px;display:block}
+.fmbn-codes{margin:0 0 10px;padding:6px 10px;border:1px solid var(--rule-line);border-radius:6px;background:var(--paper)}
+.fmbn-codes summary{cursor:pointer;font-weight:600;font-size:.9em}
+.fmbn-codes .fmbn-tbl{margin-top:6px}
+.fmbn-codes .fmbn-tbl td:last-child{width:auto}
+.fmbn-codes th{text-align:left;font:600 .78em var(--font-mono);color:var(--pencil);padding:3px 6px}
+.fmbn-code{font-family:var(--font-mono)}
+.fmbn-abbr{width:110px;font-family:var(--font-mono);text-transform:uppercase;padding:2px 5px}
 div.fmbn-ph{font-size:1.2em;color:var(--ink-deep)}
 .rw-admin-c{border:1px solid var(--rule-line);border-radius:var(--radius-md);padding:6px 9px;margin-top:6px;font-size:.9em;background:var(--paper)}
 .rw-admin-c .rw-admin-l{color:var(--pencil);font-size:.88em}
@@ -10397,11 +10404,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.177.0';
+const APP_VERSION    = '2.177.1';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-03T06:05:22Z';
+const APP_BUILD_DATE = '2026-12-03T06:14:38Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -37992,7 +37999,7 @@ async function _trombiSave() {
 let _fmbn = null;
 function openFichesMbnImport() {
   _fmbnReleaseAll();
-  _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: true, keep: true, room: null };
+  _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: true, keep: true, codes: true, codeMap: {}, room: null };
   const inp = document.getElementById('fmbn-file'); if (inp) inp.value = '';
   renderFmbn();
   openMod('mfmbn');
@@ -38081,9 +38088,64 @@ function _fmbnRoomHTML() {
     + `<option value="shared"${ch.mode !== 'existing' ? ' selected' : ''}>➕ Une nouvelle salle (4×10)</option>`;
   return `<label style="font-size:.9em">🏫 Salle de la nouvelle classe : <select onchange="_fmbn.room=this.value.startsWith('existing:')?{mode:'existing',salleId:this.value.slice(9)}:{mode:'shared',name:'Salle '+_fmbnItem().label};renderFmbn()">${opts}</select></label>`;
 }
+// Codes de la ligne « Groupes » (v2.177.1, demande de l'utilisateur) : préfixe de classe retiré
+// (« 5E-GP1 » → « GP1 », « 5DE-CATHO » → « CATHO »), puis même interprétation que l'import
+// Pronote — GP1/GP2/GP3 font le groupe de l'élève, tout autre code devient un tag — corrigeable
+// code par code (`_fmbn.codeMap`, partagé par tous les PDF de la fenêtre).
+function _fmbnCodeInterp(code) { return (_fmbn?.codeMap || {})[code] || _impDefaultCodeInterp(code); }
+function _fmbnCodes() {
+  const by = new Map();
+  for (const it of _fmbn?.items || []) for (const e of it.entries) {
+    if (e.mode === 'skip') continue;
+    for (const raw of e.groupes || []) {
+      const code = _impStripClassPrefix(raw); if (!code) continue;
+      const o = by.get(code) || { code, count: 0, raw: new Set() };
+      o.count++; o.raw.add(raw); by.set(code, o);
+    }
+  }
+  return [...by.values()].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }))
+    .map(o => ({ code: o.code, count: o.count, raw: [...o.raw], interp: _fmbnCodeInterp(o.code) }));
+}
+// Groupe (1..3 ou null) et tags d'une fiche d'après ses codes.
+function _fmbnGroupTags(e) {
+  let grp = null; const abbrs = [];
+  for (const raw of e.groupes || []) {
+    const it = _fmbnCodeInterp(_impStripClassPrefix(raw));
+    if (it.kind === 'grp') grp = it.n;
+    else if (it.kind === 'tag') for (const a of _impInterpAbbrs(it)) if (!abbrs.includes(a)) abbrs.push(a);
+  }
+  return { grp, abbrs };
+}
+function _fmbnSetCode(code, field, value) {
+  if (!_fmbn) return;
+  const next = { ..._fmbnCodeInterp(code) };
+  if (field === 'kind') {
+    if (value.startsWith('grp')) { next.kind = 'grp'; next.n = +value.slice(3); delete next.abbrs; }
+    else if (value === 'tag') { const keep = _impInterpAbbrs(next); next.kind = 'tag'; next.abbrs = keep.length ? keep : (_impDefaultCodeInterp(code).abbrs || [code.replace(/[^A-Z0-9]/g, '').slice(0, 6)]); }
+    else next.kind = 'ignore';
+  } else if (field === 'abbr') next.abbrs = _impParseAbbrs(value);
+  _fmbn.codeMap[code] = next;
+  renderFmbn();
+}
+function _fmbnCodesHTML() {
+  const codes = _fmbnCodes();
+  if (!codes.length) return '';
+  const rows = codes.map(({ code, count, interp, raw }) => {
+    const abbrs = _impInterpAbbrs(interp);
+    const sel = `<select onchange="_fmbnSetCode('${_escJsAttr(code)}','kind',this.value)" aria-label="Interprétation du code ${_escAttr(code)}">
+      ${[1, 2, 3].map(n => `<option value="grp${n}"${interp.kind === 'grp' && interp.n === n ? ' selected' : ''}>Groupe G${n}</option>`).join('')}
+      <option value="tag"${interp.kind === 'tag' ? ' selected' : ''}>🏷 Tag</option><option value="ignore"${interp.kind === 'ignore' ? ' selected' : ''}>— ignorer —</option></select>`;
+    const hint = abbrs.map(a => `${_escName(a)}${tagByAbbr(a) ? '' : ' <span style="color:var(--ok-fg)" title="Tag qui sera créé">✚</span>'}`).join(' · ');
+    const tag = interp.kind === 'tag' ? `<input value="${_escAttr(abbrs.join(' '))}" maxlength="40" onchange="_fmbnSetCode('${_escJsAttr(code)}','abbr',this.value)" aria-label="Tags du code ${_escAttr(code)}" title="Un ou plusieurs tags séparés par un espace (6 caractères max chacun)" class="fmbn-abbr"> <span class="trombi-st">${hint || '<span style="color:var(--danger-fg)">aucun tag</span>'}</span>` : '';
+    return `<tr><td class="fmbn-code" title="${_escAttr(raw.join(', '))}">${_escName(code)}</td><td style="text-align:right">${count}</td><td>${sel}</td><td>${tag}</td></tr>`;
+  }).join('');
+  return `<details class="fmbn-codes" open><summary>🏷 Groupes et options : ${codes.length} code${codes.length > 1 ? 's' : ''} — <span class="trombi-st">GP1, GP2… règlent le groupe de l'élève, les autres codes deviennent des tags (✚ = tag créé). Corrige au besoin.</span></summary>
+    <table class="fmbn-tbl"><thead><tr><th>Code</th><th style="text-align:right">Élèves</th><th>Devient</th><th>Tag</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
 function renderFmbn() {
   const box = document.getElementById('fmbn-body'), btn = document.getElementById('fmbn-go');
   if (!box || !_fmbn) return;
+  const keepScroll = box.scrollTop;
   const items = _fmbn.items;
   const drop = `<div class="trombi-drop" ondragover="event.preventDefault();this.classList.add('drop')" ondragleave="this.classList.remove('drop')" ondrop="_fmbnDrop(event)">
       <div>Dépose ici le PDF <b>« Fiches élèves »</b> exporté de MBN (un par classe ; plusieurs d'un coup possible).</div>
@@ -38124,6 +38186,7 @@ function renderFmbn() {
   const opt = (k, lbl, tip) => `<label class="trombi-keep" title="${_escAttr(tip)}"><input type="checkbox" ${_fmbn[k] ? 'checked' : ''} onchange="_fmbnSet('${k}',this.checked)"> ${lbl}</label>`;
   const optsLine = `<div class="trombi-filt"><span class="tv-lbl">Importer</span>
       ${opt('ident', '🎂 Naissance, groupes, régimes', 'Date de naissance, groupes (options), régime de demi-pension et régime de sortie')}
+      ${opt('codes', '🏷 Groupe et tags', 'D\'après les codes de la ligne « Groupes » : GP1, GP2… règlent le groupe G1, G2… ; les autres codes ajoutent des tags (jamais retirés)')}
       ${opt('contacts', '👪 Responsables', 'Noms, téléphones, courriels et adresses des responsables légaux')}
       ${opt('photos', '📷 Photos', 'Rangées dans le dossier de sauvegarde, comme avec 📷 Photos')}
       ${_fmbn.photos ? opt('keep', 'Garder les photos déjà présentes', 'Coché : un élève qui a déjà une photo la garde ; décoché : elle est remplacée') : ''}</div>`;
@@ -38140,7 +38203,8 @@ function renderFmbn() {
       : e.elsewhere ? `<span class="trombi-st bad" title="Cet élève est dans une autre classe de l'app : ses informations sont mises à jour, il reste dans sa classe">⚠ dans ${_escName(S.classes[S.eleves[e.sid]?.classe_id]?.nom || '?')}</span>`
       : e.auto ? `<span class="trombi-st ok">${e.score >= 100 ? '✓ trouvé' : '≈ proche'}</span>` : '<span class="trombi-st ok">✎ choisi</span>';
     const nResp = (e.responsables || []).length;
-    const info = [e.naissance ? '🎂 ' + _escName(_fmtDateFr(e.naissance)) : '', e.regime ? _escName(_fmbnRegimeShort(e.regime)) : '', e.sortie ? 'sortie ' + _escName(e.sortie) : '',
+    const gt = _fmbn.codes ? _fmbnGroupTags(e) : { grp: null, abbrs: [] };
+    const info = [e.naissance ? '🎂 ' + _escName(_fmtDateFr(e.naissance)) : '', gt.grp ? 'G' + gt.grp : '', gt.abbrs.length ? '🏷 ' + gt.abbrs.map(_escName).join(' ') : '', e.regime ? _escName(_fmbnRegimeShort(e.regime)) : '', e.sortie ? 'sortie ' + _escName(e.sortie) : '',
       nResp ? `👪 ${nResp}` : '', e.jpeg ? (e.sid && _photoHas(e.sid) ? (_fmbn.keep ? '📷 gardée' : '📷 🔁') : '📷') : ''].filter(Boolean).join(' · ');
     return `<tr class="${e.mode === 'skip' ? 'off' : ''}${_fmbnToCheck(e) ? ' chk' : ''}">
       <td>${e.url ? `<img src="${e.url}" alt="" class="fmbn-ph">` : '<div class="fmbn-ph trombi-noimg">?</div>'}</td>
@@ -38148,9 +38212,10 @@ function renderFmbn() {
       <td><select onchange="_fmbnSetTarget(${i}, this.value)" aria-label="Élève de l'app pour la fiche ${_escAttr(e.text)}">${sopts}</select><div>${state}</div></td></tr>`;
   }).join('') || '<tr><td colspan="3" class="muted-line">Rien à afficher avec ce filtre.</td></tr>';
   const miss = missing.length ? `<div class="muted-line" style="margin-top:10px"><b>Dans la classe de l'app mais pas dans le PDF (${missing.length}) :</b> ${missing.map(st => _escName(st.nom + ' ' + st.prenom)).join(', ')} — rien ne change pour eux ; s'ils ont quitté la classe, pose une date de départ (✏️ Modifier).</div>` : '';
-  box.innerHTML = drop + `<div class="trombi-lots"><span class="tv-lbl">Fichiers lus</span>${lots}</div>` + head + syn + optsLine + dirWarn + filt
+  box.innerHTML = drop + `<div class="trombi-lots"><span class="tv-lbl">Fichiers lus</span>${lots}</div>` + head + syn + optsLine + (_fmbn.codes ? _fmbnCodesHTML() : '') + dirWarn + filt
     + `<table class="fmbn-tbl"><tbody>${rows}</tbody></table>` + miss
     + `<div class="muted-line" style="margin-top:10px">🔒 Coordonnées des familles : données personnelles, enregistrées dans ton fichier de sauvegarde. Elles ne s'affichent que dans la fiche de l'élève, repliées, jamais en mode confidentiel ni dans le fichier pour un collègue.</div>`;
+  box.scrollTop = keepScroll;
 }
 // Données administratives d'une fiche → stu.admin (le bloc importé remplace l'ancien).
 function _fmbnApplyAdmin(stu, e, date) {
@@ -38166,7 +38231,7 @@ async function _fmbnSave() {
   if (!todo.length) return;
   pushUndo();
   let nNew = 0, nUpd = 0;
-  const createdCls = [], photos = [], seen = new Set();
+  const createdCls = [], photos = [], seen = new Set(), createdTags = [];
   for (const it of todo) {
     let cls = S.classes[it.classId];
     if (it.classId === '__new' || !cls) {
@@ -38195,6 +38260,17 @@ async function _fmbnSave() {
       } else nUpd++;
       seen.add(stu.id);
       if (_fmbn.ident || _fmbn.contacts) _fmbnApplyAdmin(stu, e, it.date);
+      if (_fmbn.codes) {
+        // Groupe : posé seulement si un code le donne ; tags : ajoutés, jamais retirés.
+        const { grp, abbrs } = _fmbnGroupTags(e);
+        if (grp) _setGrp(stu, grp, cls);
+        if (!Array.isArray(stu.tags)) stu.tags = [];
+        for (const a of abbrs) {
+          let t = tagByAbbr(a);
+          if (!t) { t = createTag(a, a); if (t) createdTags.push(a); }
+          if (t && !stu.tags.includes(t.id)) stu.tags.push(t.id);
+        }
+      }
       if (_fmbn.photos && e.jpeg && !(_fmbn.keep && _photoHas(stu.id))) photos.push({ sid: stu.id, jpeg: e.jpeg });
     }
   }
@@ -38220,6 +38296,7 @@ async function _fmbnSave() {
   const parts = [`🪪 ${nUpd + nNew} fiche${nUpd + nNew > 1 ? 's' : ''} importée${nUpd + nNew > 1 ? 's' : ''}`];
   if (nNew) parts.push(`${nNew} ${nNew > 1 ? 'nouveaux élèves' : 'nouvel élève'}`);
   if (createdCls.length) parts.push(`classe créée : ${createdCls.join(', ')}`);
+  if (createdTags.length) parts.push(`🏷 tag${createdTags.length > 1 ? 's' : ''} créé${createdTags.length > 1 ? 's' : ''} : ${createdTags.join(', ')}`);
   if (ok) parts.push(`${ok} photo${ok > 1 ? 's' : ''}`);
   toast(parts.join(' · ') + (noDir ? ' — photos non rangées : dossier de sauvegarde inaccessible.' : ko ? ` — ${ko} photo(s) en échec.` : '.'), noDir || ko ? 'warn' : undefined);
 }

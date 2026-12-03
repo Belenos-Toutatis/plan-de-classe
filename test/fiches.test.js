@@ -26,7 +26,7 @@ test('fiches MBN : le PDF fabriqué donne une fiche par élève, page de suite i
     [1, 'DURAND', 'Léa', '2013-03-12', true], [2, 'DE LA ROCHE', 'Jean-Marc', '2013-11-01', true],
     [3, 'PETIT', 'Zoé', '2013-07-28', false], [5, "N'DIAYE", 'Inès', '2014-01-05', true]]);
   const [lea, jm] = r.students;
-  assert.deepStrictEqual(lea.groupes, ['5EU-ANGLA', '5B-AL2']);
+  assert.deepStrictEqual(lea.groupes, ['5EU-ANGLA', '5B-GP1']);
   assert.strictEqual(lea.regime, "DEMI-PENSIONNAIRE DANS L'ETABLISSEMENT");
   assert.strictEqual(lea.sortie, 'R1');
   assert.deepStrictEqual(lea.responsables[0], { nom: 'Mme Claire DURAND', lien: 'Responsable légal', mobile: '+33 6 11 22 33 44',
@@ -107,7 +107,7 @@ test('fiches MBN : mise à jour des élèves présents, création des autres, pu
   const n0 = c5b.length;
   sb.__u8 = PDF;
   await ev(`_fmbnParsePdf(__u8).then(res => {
-    _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: true, keep: true, room: null };
+    _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: true, keep: true, codes: true, codeMap: {}, room: null };
     const it = { label: res.classLabel, file: 'f.pdf', date: res.date, pp: res.pp, entries: res.students, classId: _trombiResolveClass(res.classLabel), classAuto: true, savePP: true };
     _fmbnRematch(it); _fmbn.items.push(it); __it = it;
   })`);
@@ -121,11 +121,46 @@ test('fiches MBN : mise à jour des élèves présents, création des autres, pu
   const ines = get(`Object.values(S.eleves).find(s => s.nom === "N'DIAYE")`);
   assert.strictEqual(ines.classe_id, '5B'); assert.strictEqual(ines.prenom, 'Inès');
   assert.strictEqual(ines.admin.sortie, 'R2');
+  assert.strictEqual(ines.groupe, null, 'pas de code GP : groupe inchangé');
   assert.strictEqual(get(`S.classes['5B'].profPrincipal`), 'M. TESTARD');
+  // Codes de la ligne « Groupes » : GP1 / GP2 font le groupe, les autres des tags.
+  assert.strictEqual(lea.groupe, 1);
+  assert.deepStrictEqual(get(`S.eleves['${c5b[0]}'].tags.map(id => S.tags[id].abbr)`), ['ANGLA']);
+  assert.strictEqual(get(`S.eleves['${c5b[1]}'].groupe`), 2);
+  assert.deepStrictEqual(get(`S.eleves['${c5b[1]}'].tags.map(id => S.tags[id].abbr)`), ['CATHO']);
+  assert.deepStrictEqual(get(`Object.values(S.eleves).find(s => s.nom === 'DE LA ROCHE').tags.map(id => S.tags[id].abbr).sort()`), ['AL1', 'ANGLA', 'ATELIE', 'CHORAL', 'LATIN']);
+
   assert.match(ev('globalThis.__lastToast'), /4 fiches importées · 2 nouveaux élèves/);
   ev('undoLast()');
   assert.strictEqual(get(`S.classes['5B'].eleves.length`), n0, 'Ctrl+Z retire les élèves créés');
   assert.strictEqual(get(`S.eleves['${c5b[0]}'].admin || null`), null);
+  assert.strictEqual(get(`Object.values(S.tags).some(t => t.abbr === 'CATHO')`), false, 'Ctrl+Z retire aussi les tags créés');
+});
+
+test('fiches MBN : codes corrigés à la main, tags gardés, case décochée', async () => {
+  ev(`postLoadHook(); createDemo({ force: true }); postLoadHook(); undoStack = [];`);
+  const c5b = get(`S.classes['5B'].eleves`);
+  ev(`Object.assign(S.eleves['${c5b[0]}'], { nom: 'DURAND', prenom: 'Léa', groupe: 3 }); S.eleves['${c5b[0]}'].tags = [createTag('DF', 'DF').id];`);
+  sb.__u8 = PDF;
+  const load = codes => ev(`_fmbnParsePdf(__u8).then(res => {
+    _fmbn = { items: [], cur: 0, filter: 'all', ident: false, contacts: false, photos: false, keep: true, codes: ${codes}, codeMap: {}, room: null };
+    const it = { label: res.classLabel, file: 'f.pdf', date: res.date, pp: '', entries: res.students, classId: '5B', classAuto: true, savePP: false };
+    _fmbnRematch(it); _fmbn.items.push(it);
+  })`);
+  await load(true);
+  const codes = get(`_fmbnCodes().map(c => [c.code, c.count, c.interp.kind, c.interp.n || (c.interp.abbrs || []).join(' ')])`);
+  assert.deepStrictEqual(codes.find(c => c[0] === 'GP1'), ['GP1', 1, 'grp', 1]);
+  assert.deepStrictEqual(codes.find(c => c[0] === 'CATHO'), ['CATHO', 1, 'tag', 'CATHO']);
+  assert.deepStrictEqual(codes.find(c => c[0] === 'ATELIER-SCIENCES'), ['ATELIER-SCIENCES', 1, 'tag', 'ATELIE']);
+  ev(`renderFmbn = function(){}; _fmbnSetCode('ANGLA', 'abbr', 'ang euro'); _fmbnSetCode('GP1', 'kind', 'grp2');`);
+  await ev(`_fmbnSave()`);
+  assert.strictEqual(get(`S.eleves['${c5b[0]}'].groupe`), 2);
+  assert.deepStrictEqual(get(`S.eleves['${c5b[0]}'].tags.map(id => S.tags[id].abbr)`), ['DF', 'ANG', 'EURO'], 'le tag DF déjà posé reste');
+  // Case « Groupe et tags » décochée : rien ne change.
+  ev(`S.eleves['${c5b[0]}'].groupe = 3;`);
+  await load(false);
+  await ev(`_fmbnSave()`);
+  assert.strictEqual(get(`S.eleves['${c5b[0]}'].groupe`), 3);
 });
 
 test('fiches MBN : classe absente de l\'app → créée avec ses élèves', async () => {

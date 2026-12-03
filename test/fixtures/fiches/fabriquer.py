@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 ICI = os.path.dirname(os.path.abspath(__file__))
 ELEVES = [
     dict(prenom='Léa', nom='DURAND', age=13, ne='12/03/2013', pp='M. TESTARD', classe='5B',
-         groupes='5EU-ANGLA, 5B-AL2', regime="DEMI-PENSIONNAIRE DANS L'ETABLISSEMENT", sortie='R1', photo=(70, 130, 180),
+         groupes='5EU-ANGLA, 5B-GP1', regime="DEMI-PENSIONNAIRE DANS L'ETABLISSEMENT", sortie='R1', photo=(70, 130, 180),
          contacts=[dict(nom='Mme Claire DURAND', lien='Responsable légal', mobile='+33 6 11 22 33 44', domicile='+33 3 88 00 11 22',
                         pro='+33 3 88 99 88 77', email='claire.durand@exemple.fr', adresse=['12 RUE DES LILAS', '67000 STRASBOURG']),
                    dict(nom='M. Paul DURAND', lien='Responsable légal', mobile='+33 7 55 66 77 88', email='p.durand@exemple.com',
@@ -25,7 +25,7 @@ ELEVES = [
          contacts=[dict(nom='Mme Anne DE LA ROCHE', lien='Responsable légal', mobile='+33 6 01 02 03 04',
                         adresse=['3 AV DE LA GARE', 'BATIMENT B', '67100 STRASBOURG'])]),
     dict(prenom='Zoé', nom='PETIT', age=13, ne='28/07/2013', pp='M. TESTARD', classe='5B',
-         groupes='5EU-ANGLA, 5B-AL2', regime="DEMI-PENSIONNAIRE DANS L'ETABLISSEMENT", sortie='R1', photo=None, suite=True,
+         groupes='5DE-CATHO, 5B-GP2', regime="DEMI-PENSIONNAIRE DANS L'ETABLISSEMENT", sortie='R1', photo=None, suite=True,
          contacts=[dict(nom='M. Marc PETIT', lien='Responsable légal', mobile='+33 6 12 12 12 12', domicile='+33 3 89 45 45 45',
                         adresse=['8 RUE PRINCIPALE', '68000 COLMAR']),
                    dict(nom='Mme Julie BLANC', lien='Responsable légal', mobile='+33 6 98 98 98 98', email='julie.blanc@exemple.org',
