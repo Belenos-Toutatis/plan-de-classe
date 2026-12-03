@@ -4521,6 +4521,11 @@ test('sonneries des saisons : période du jour, Pâques, Carnaval, réglages', (
   assert.ok(r.noiseLen > 0);
 });
 
+test('erreurs : l\'avertissement « ResizeObserver loop » du navigateur n\'est pas une erreur', () => {
+  const r = JSON.parse(ev(`JSON.stringify(['ResizeObserver loop completed with undelivered notifications.', 'ResizeObserver loop limit exceeded', 'TypeError: x is undefined'].map(m => _BENIGN_ERROR_RE.test(m)))`));
+  assert.deepEqual(r, [true, true, false]);
+});
+
 // Vacances officielles (v2.175.0) : la zone scolaire suffit — calendrier du ministère embarqué, jours fériés.
 test('vacances officielles : zone scolaire, jours fériés, chargement, calendrier à jour', () => {
   setState({ classes: {}, eleves: {}, vacancesZone: 'A', vacances: [{ debut: '2026-06-05', fin: '2026-06-05', nom: 'Pont' }] });

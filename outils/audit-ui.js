@@ -380,6 +380,9 @@ window.__subRun = async function () {
       _evalOpenTableur(e.id); await sleep(300); const mo = document.getElementById('meval-tableur');
       for (const lis of [true, false]) for (const sob of [false, true]) {
         B.classList.toggle('tableur-lisere', lis); cN.checked = sob; cC.checked = sob; _evalTableurSobrApply(); await sleep(50);
+        // Le bouton 🎨 change de couleur par une transition de 0,14 s, qui n'avance pas quand le panneau d'aperçu est
+        // masqué : mesuré en cours de route, il donnait un faux 1,9:1 (audit du 2026-12-03). On la termine d'office.
+        document.getAnimations().forEach(an => { try { an.finish(); } catch (e3) {} });
         const cells = [...mo.querySelectorAll('#meval-tableur-wrap input[data-ci], #meval-tableur-wrap td[data-ci]')];
         const label = 'tableur' + t + '-' + (lis ? 'pastilles' : 'pleines') + (sob ? '-sobre' : '');
         for (const c of [0, 3, Math.floor(cells.length / 3), Math.floor(cells.length / 2), Math.floor(cells.length * 0.8), cells.length - 1].map(i => cells[i]).filter(Boolean)) {
