@@ -2214,6 +2214,9 @@ textarea.ta-auto{overflow-y:hidden;resize:none}
 .wl-card span{color:var(--pencil);font-size:.9em}
 .wl-card:hover,.wl-card:focus-visible{border-color:var(--ink-blue)}
 .wl-card.sel{box-shadow:0 0 0 2px var(--ink-blue);border-color:var(--ink-blue)}
+.wl-cards-2{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px;padding:10px;border-radius:var(--radius-md);background:var(--paper-warm)}
+.wl-cards[hidden]{display:none}
+.wl-card[aria-expanded="true"]{border-color:var(--ink-blue);background:var(--paper-warm)}
 @media (max-width:560px){.wl-cards{grid-template-columns:1fr}}
 .upd-st{border-radius:var(--radius-md);padding:9px 12px;font-size:.92em;border:1px solid}
 .upd-st.ok{background:var(--paper);border-color:var(--ok-fg);color:var(--ok-fg)}
@@ -7691,8 +7694,13 @@ body.topbar-free #topbar { position: static !important; }
     <p class="lst-intro" style="margin:6px 0 12px">Des données fictives sont chargées pour que tu puisses tout essayer sans rien configurer.</p>
     <div class="wl-cards">
       <button type="button" class="wl-card sel" data-autofocus onclick="_welcomeStart('demo')"><b>🧭 Explorer la démo</b><span>tout est actif sur des élèves fictifs</span></button>
-      <button type="button" class="wl-card" onclick="_welcomeStart('import')"><b>⬆ Importer mes élèves</b><span>depuis Pronote, SIECLE ou un tableur — la démo est effacée d'abord</span></button>
+      <button type="button" class="wl-card" id="wl-import" aria-expanded="false" aria-controls="wl-import-choice" onclick="_welcomeImportChoice()"><b>⬆ Importer mes élèves</b><span>depuis Pronote, SIECLE, un tableur ou les fiches élèves MBN — la démo est effacée d'abord</span></button>
       <button type="button" class="wl-card" onclick="_welcomeStart('fresh')"><b>📄 Partir de zéro</b><span>un fichier vierge : je crée mes classes</span></button>
+    </div>
+    <!-- v2.177.2 (demande de l'utilisateur) : « Importer mes élèves » propose les deux imports. -->
+    <div class="wl-cards wl-cards-2" id="wl-import-choice" hidden>
+      <button type="button" class="wl-card" onclick="_welcomeStart('import')"><b>👥 Une liste d'élèves</b><span>Pronote, SIECLE ou un tableur : coller la liste ou ouvrir le fichier</span></button>
+      <button type="button" class="wl-card" onclick="_welcomeStart('fmbn')"><b>🪪 Les fiches élèves de MBN</b><span>le PDF « Fiches élèves » : classe, élèves, groupes, responsables et photos</span></button>
     </div>
     <div class="ev-h" style="margin-top:14px">Dans la démo</div>
     <div class="clf-pills">
@@ -10404,11 +10412,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.177.1';
+const APP_VERSION    = '2.177.2';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-03T06:14:38Z';
+const APP_BUILD_DATE = '2026-12-03T06:20:08Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -38230,7 +38238,7 @@ async function _fmbnSave() {
   const todo = _fmbn.items.filter(it => it.entries.some(e => e.mode !== 'skip'));
   if (!todo.length) return;
   pushUndo();
-  let nNew = 0, nUpd = 0;
+  let nNew = 0, nUpd = 0, newSalle = null;
   const createdCls = [], photos = [], seen = new Set(), createdTags = [];
   for (const it of todo) {
     let cls = S.classes[it.classId];
@@ -38239,7 +38247,8 @@ async function _fmbnSave() {
       cls = S.classes[id];
       if (!cls) {
         const ch = _fmbn.room || _impDefaultRoomChoice(getCls());
-        const salleId = ch.mode === 'existing' && S.salles?.[ch.salleId] ? ch.salleId : createSalle(ch.name || `Salle ${it.label}`, 4, 10, []);
+        // « Une nouvelle salle » : une seule, partagée par les classes créées d'un même import.
+        const salleId = ch.mode === 'existing' && S.salles?.[ch.salleId] ? ch.salleId : (newSalle = newSalle || createSalle(ch.name || `Salle ${it.label}`, 4, 10, []));
         cls = _createClassBare(id, it.label, null, salleId);
         if (cls) createdCls.push(cls.nom);
       }
@@ -47595,7 +47604,17 @@ function _welcomeStart(mode) {
   if (typeof renderUserLinks === 'function') renderUserLinks();
   switchTab('classes');
   if (mode === 'import') setTimeout(openImportStudents, 150);
+  else if (mode === 'fmbn') setTimeout(openFichesMbnImport, 150);
   else toast('📄 Fichier vierge — crée ta première classe avec « + Nouvelle classe ». Ctrl+Z ramène la démo.');
+}
+// « ⬆ Importer mes élèves » : ouvre (ou referme) le choix entre la liste et les fiches MBN.
+function _welcomeImportChoice() {
+  const box = document.getElementById('wl-import-choice'), btn = document.getElementById('wl-import');
+  if (!box) return _welcomeStart('import');
+  box.hidden = !box.hidden;
+  // Pas de classe .sel : « Commencer » lance toujours la démo, la carte sélectionnée doit le rester.
+  if (btn) btn.setAttribute('aria-expanded', String(!box.hidden));
+  if (!box.hidden) box.querySelector('.wl-card')?.focus();
 }
 function closeWelcomeAndOpenAbout() {
   closeMod2('mwelcome');

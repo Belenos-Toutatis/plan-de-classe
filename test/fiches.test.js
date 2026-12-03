@@ -204,3 +204,22 @@ test('fiches MBN : déposé dans 📷 Photos, le PDF des fiches donne ses photos
   assert.strictEqual(it.lbl, '5B'); assert.strictEqual(it.cls, '5B');
   assert.deepStrictEqual(it.names, ['DURAND Léa', 'DE LA ROCHE Jean-Marc', "N'DIAYE Inès"], 'les fiches sans photo sont écartées');
 });
+
+test('fiches MBN : départ à vide, deux PDF → deux classes dans une même nouvelle salle', async () => {
+  ev(`_doResetEverything();`);
+  assert.strictEqual(get(`Object.keys(S.classes).length`), 0);
+  const nSalles = get(`Object.keys(S.salles).length`);
+  sb.__u8 = PDF;
+  await ev(`_fmbnParsePdf(__u8).then(res => {
+    _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: false, keep: true, codes: true, codeMap: {}, room: null };
+    for (const lbl of ['5B', '5C']) {
+      const it = { label: lbl, file: lbl + '.pdf', date: res.date, pp: res.pp, entries: res.students.map(s => ({ ...s, groupes: s.groupes.slice() })), classId: _trombiResolveClass(lbl) || '__new', classAuto: false, savePP: true };
+      _fmbnRematch(it); _fmbn.items.push(it);
+    }
+  })`);
+  await ev(`_fmbnSave()`);
+  assert.deepStrictEqual(get(`Object.keys(S.classes).sort()`), ['5B', '5C']);
+  assert.strictEqual(get(`S.classes['5B'].activeRoom === S.classes['5C'].activeRoom`), true, 'une seule nouvelle salle');
+  assert.strictEqual(get(`Object.keys(S.salles).length`), nSalles + 1);
+  assert.strictEqual(get(`S.classes['5C'].eleves.length`), 4);
+});
