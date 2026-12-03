@@ -140,6 +140,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 
 ### Élèves
 - **Import** depuis un tableur ou un export Pronote : reconnaissance des colonnes (nom, prénom, classe, groupes, sexe, aménagements…), aperçu corrigeable, codes de groupes `3A-GP1` interprétés, classes créées à la volée et rattachées à une salle commune.
+- **🪪 Fiches élèves de MBN** (PDF) : crée la classe ou met à jour ses élèves — date de naissance, groupes, demi-pension, régime de sortie, professeur principal, coordonnées des responsables légaux et photo. Le PDF est lu dans le navigateur ; les coordonnées ne s'affichent que dans la fiche de l'élève, repliées, jamais en mode confidentiel.
 - **Aménagements** : PPRE, PAP, PPS, ULIS, UPE2A, PAI, agrandissement (`-A`) et tiers-temps (`+⅓`), cumulables, visibles sur le plan et sur la liste imprimée.
 - **Compteurs** matériel oublié / travail non fait, historique, vue d'ensemble toutes classes, tags cumulables.
 - **Classes recomposées** (DNL, bilingue, option, Devoir Fait) : élèves de plusieurs classes, plan et bilans propres, appartenance par période.

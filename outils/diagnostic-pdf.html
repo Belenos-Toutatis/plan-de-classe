@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Diagnostic PDF thrombinoscope</title>
+<title>Diagnostic PDF MBN</title>
 <!--
-  Outil de diagnostic du PDF « thrombinoscope » exporté de MBN.
+  Outil de diagnostic des PDF exportés de MBN : « thrombinoscope » et « fiches élèves »
+  (une page par élève : identité, classe, options, régime, responsables, photo).
   Le PDF est lu DANS LE NAVIGATEUR, rien n'est envoyé nulle part. Le rapport produit
   est anonymisé (forme des textes, positions, dimensions et format des images — jamais
   de nom en clair ni de pixel) : c'est lui, et lui seul, qui peut être partagé.
@@ -51,7 +52,7 @@ select{font:inherit;padding:4px}
 </head>
 <body>
 <header>
-  <h1>🔎 Diagnostic du PDF thrombinoscope</h1>
+  <h1>🔎 Diagnostic d'un PDF de MBN</h1>
   <p>Le fichier est analysé dans ce navigateur et n'est envoyé nulle part. Seul le <strong>rapport anonymisé</strong> en bas à droite est destiné à être partagé.</p>
 </header>
 <main>
@@ -60,6 +61,16 @@ select{font:inherit;padding:4px}
       <input type="file" id="file" accept="application/pdf,.pdf" hidden>
     </div>
     <p class="muted" id="status" style="margin:10px 0 0"></p>
+    <div class="row" id="opts" style="margin-top:10px" hidden>
+      <label>Type de PDF :
+        <select id="doc-type">
+          <option value="trombi">Trombinoscope (photos et noms)</option>
+          <option value="fiches">Fiches élèves (une page par élève)</option>
+          <option value="autre">Autre</option>
+        </select></label>
+      <label>Pages détaillées dans le rapport : <input id="pages-detail" size="8" placeholder="toutes" title="Exemples : 1-2 · 1,3,5 · vide = toutes"></label>
+      <span class="muted">Le résumé, lui, couvre toujours toutes les pages.</span>
+    </div>
   </div>
 
   <div class="layout" id="layout" hidden>
@@ -112,7 +123,22 @@ const KEEP = new Set(('etablissement college lycee ecole annee scolaire classe c
   'professeur professeurs principal principale pp date edition edite editee imprime imprimee genere generee ' +
   'et par pour page sur trombinoscope tombinoscope trombi mbn liste groupe groupes division effectif total ' +
   'mme m mr mlle madame monsieur enseignant enseignante photo photos nom prenom noms prenoms ne nee naissance ' +
-  'monbureaunumerique bureau numerique mon niveau periode semestre trimestre').split(' '));
+  'monbureaunumerique bureau numerique mon niveau periode semestre trimestre ' +
+  // Fiches élèves : libellés des champs et vocabulaire fermé (régimes, options, liens de parenté, adresses).
+  'e le la les de du des d l a au aux en no numero n sexe genre fille garcon masculin feminin f ' +
+  'identite fiche fiches information informations renseignement renseignements scolarite scolaire cursus ' +
+  'regime regimes demi pension pensionnaire pensionnaires externe externes interne internes dp ext int ' +
+  'sortie sorties sortir autorise autorisee autorises autorisees autorisation non oui libre libres apres avant ' +
+  'dernier derniere cours fin debut journee matin midi soir lundi mardi mercredi jeudi vendredi samedi ' +
+  'option options enseignement enseignements facultatif facultative facultatifs facultatives langue langues vivante vivantes ' +
+  'lv lv1 lv2 lv3 lca latin grec anglais allemand espagnol italien portugais chinois russe arabe hebreu neerlandais ' +
+  'europeenne euro section sections sport sportive bilangue musique chorale theatre ulis segpa upe2a ' +
+  'responsable responsables legal legaux legale legales representant representants parent parents pere mere ' +
+  'tuteur tutrice autre autres famille familial familiale lien parente ' +
+  'adresse adresses domicile telephone telephones tel portable mobile fixe travail professionnel professionnelle ' +
+  'personnel personnelle courriel courriels email mail mel messagerie contact contacts coordonnee coordonnees ' +
+  'rue avenue av bd boulevard chemin allee impasse place route lotissement residence bat batiment appartement apt cedex bp france ' +
+  'ine identifiant entree origine redoublant redoublement transport boursier bourse statut situation').split(' '));
 const norm = w => w.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function shapeWord(w) {
   return w.replace(/[\p{L}\p{N}]/gu, c => /\p{N}/u.test(c) ? '9' : /\p{Lu}/u.test(c) ? 'X' : 'x');
@@ -246,8 +272,16 @@ const TEXT_ROLES = [
   ['Élève : nom complet sur une ligne', 'Élève'], ['Élève : 1re ligne (nom sur deux lignes)', 'Élève L1'],
   ['Élève : 2e ligne (nom sur deux lignes)', 'Élève L2'],
   ['Titre / autre en-tête', 'Titre'], ['Pied de page', 'Pied'], ['Autre (à ignorer)', '—']];
+const FICHE_ROLES = [
+  ['', ''], ["Libellé d'un champ (ex. « Né(e) le : »)", 'Lib.'], ["Nom de l'élève", 'Nom'], ["Prénom(s) de l'élève", 'Prénom'],
+  ["Nom et prénom de l'élève", 'Élève'], ['Date de naissance', 'Naiss.'], ['Classe', 'Classe'], ['Professeur principal', 'PP'],
+  ['Option(s)', 'Opt.'], ['Régime (demi-pension, externe…)', 'Régime'], ['Régime de sortie', 'Sortie'],
+  ['Responsable : nom', 'Resp.'], ['Responsable : lien (père, mère…)', 'Lien'], ['Responsable : adresse', 'Adr.'],
+  ['Responsable : téléphone', 'Tél.'], ['Responsable : courriel', 'Mail'], ['Titre de section', 'Section'],
+  ['En-tête / pied de page', 'Pied'], ['Autre (à ignorer)', '—']];
 const IMG_ROLES = [['', ''], ["Photo d'élève", 'Photo'], ['Logo / décor', 'Logo'], ['Autre (à ignorer)', '—']];
-const ROLE_SHORT = Object.fromEntries([...TEXT_ROLES, ...IMG_ROLES].filter(r => r[0]));
+const ROLE_SHORT = Object.fromEntries([...TEXT_ROLES, ...FICHE_ROLES, ...IMG_ROLES].filter(r => r[0]));
+const docType = () => $('doc-type').value;
 let state = null;
 const roles = {};
 const sel = new Set();          // ids sélectionnés
@@ -267,6 +301,11 @@ async function handleFile(file) {
     state = { doc, raw, pages, size: u8.length };
     for (const k of Object.keys(roles)) delete roles[k];
     sel.clear();
+    const all = pages.flatMap(p => p.texts.map(t => norm(t.raw))).join(' ');
+    const type = /trombinoscope/.test(all) ? 'trombi' : /naissance|responsable|regime|demi-pension/.test(all) ? 'fiches' : 'autre';
+    $('doc-type').value = type;
+    $('pages-detail').value = type === 'fiches' && pages.length > 2 ? '1-2' : '';
+    $('opts').hidden = false;
     await renderPages();
     $('layout').hidden = false;
     setStatus(`${doc.numPages} page(s) analysée(s).`);
@@ -383,7 +422,7 @@ function refreshSel() {
     $('sel-info').innerHTML += '<br><span style="color:var(--red)">Sélection mixte : garde seulement des textes OU seulement des images pour leur donner un rôle (cases « le cadre prend » ci-contre).</span>';
     return;
   }
-  const list = nT ? TEXT_ROLES : IMG_ROLES;
+  const list = nT ? (docType() === 'fiches' ? FICHE_ROLES : TEXT_ROLES) : IMG_ROLES;
   rs.innerHTML = list.map(([r]) => `<option value="${esc(r)}">${r ? esc(r) : '— non précisé —'}</option>`).join('');
   const cur = new Set(items.map(f => roles[f.o.id] || ''));
   if (cur.size === 1) rs.value = [...cur][0];
@@ -409,7 +448,8 @@ function buildReport() {
   const { raw, pages, size } = state;
   const r1 = n => Math.round(n * 10) / 10;
   const L = [];
-  L.push('=== DIAGNOSTIC PDF THROMBINOSCOPE (anonymisé) ===');
+  const typeLbl = { trombi: 'THROMBINOSCOPE', fiches: 'FICHES ÉLÈVES', autre: 'MBN' }[docType()];
+  L.push(`=== DIAGNOSTIC PDF ${typeLbl} (anonymisé) ===`);
   L.push(`PDF ${raw.version} · ${(size / 1024).toFixed(0)} Ko · ${pages.length} page(s) · chiffré: ${raw.encrypted ? 'oui' : 'non'} · flux d'objets: ${raw.objStreams}`);
   L.push(`Producer: ${raw.producer ?? '—'} · Creator: ${raw.creator ?? '—'}`);
   L.push('');
@@ -422,7 +462,23 @@ function buildReport() {
   const ik = new Map();
   raw.images.forEach(im => { const k = `${im.w}×${im.h} bpc=${im.bpc} cs=${im.cs} filtre=${im.filter}${im.smask ? ' +SMask' : ''}${im.mask ? ' +Mask' : ''}`; ik.set(k, (ik.get(k) || 0) + 1); });
   for (const [k, n] of ik) L.push(`${n}× ${k}`);
+  // Résumé de TOUTES les pages : nombre de textes et d'images, et les libellés entièrement
+  // composés de mots d'étiquette (donc sans aucune donnée personnelle), dans l'ordre de lecture.
+  L.push('');
+  L.push('--- Résumé de chaque page (libellés en clair, rien d\'autre) ---');
   for (const p of pages) {
+    const labels = [];
+    for (const ln of linesOf(p)) for (const t of ln) {
+      const toks = t.raw.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      if (toks.length && toks.every(w => KEEP.has(norm(w))) && !labels.includes(t.raw.trim())) labels.push(t.raw.trim());
+    }
+    const imgs = p.images.map(im => `${r1(im.w)}×${r1(im.h)}`).join(', ');
+    L.push(`Page ${p.pageNo} : ${p.texts.length} textes · ${p.images.length} image(s)${imgs ? ' (' + imgs + ' pt)' : ''} · libellés : ${labels.join(' ¦ ') || '—'}`);
+  }
+  const detail = parsePages($('pages-detail').value, pages.length);
+  if (detail.size < pages.length) { L.push(''); L.push(`(Détail limité aux pages ${[...detail].join(', ')} sur ${pages.length}.)`); }
+  for (const p of pages) {
+    if (!detail.has(p.pageNo)) continue;
     L.push('');
     L.push(`=== Page ${p.pageNo} : ${r1(p.W)} × ${r1(p.H)} pt, rotation ${p.rotate}° · textes ${p.texts.length} · images ${p.images.length} · ops showText ${p.textOps} · ops tracé ${p.pathOps}`);
     L.push('(coordonnées en points, origine en HAUT à gauche ; x y l h)');
@@ -433,12 +489,44 @@ function buildReport() {
       const toks = t.raw.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(caseOf).join(' ');
       L.push(`${t.id} ${r1(t.x)} ${r1(t.y)} ${r1(t.w)} ${r1(t.h)} · ${t.font} ${r1(t.fs)}pt · "${anon(t.raw)}" · casse: ${toks}${roles[t.id] ? ' · RÔLE: ' + roles[t.id] : ''}`);
     });
+    L.push('-- Lignes reconstituées (ordre de lecture ; ‖ = écart horizontal, avec la position x) --');
+    linesOf(p).forEach(ln => {
+      const base = ln[0].y + ln[0].h;
+      L.push(`y=${r1(base)} · ` + ln.map((t, k) => {
+        const gap = k ? t.x - (ln[k - 1].x + ln[k - 1].w) : 0;
+        return (k ? (gap > t.fs * .8 ? ` ‖ x=${r1(t.x)} ` : ' ') : `x=${r1(t.x)} `) + `"${anon(t.raw)}"`;
+      }).join(''));
+    });
     L.push('-- Image → textes juste en dessous --');
     pairUnder(p).forEach(({ img, under }) => {
       L.push(`${img.id} → ${under.length ? under.map(t => `${t.id}(+${r1(t.y - img.y - img.h)}) "${anon(t.raw)}"`).join(' | ') : 'AUCUN texte dessous'}`);
     });
   }
   $('report').value = L.join('\n');
+}
+
+// Textes d'une page regroupés en lignes (même ligne de base à 30 % du corps près), triés en ordre de lecture.
+function linesOf(p) {
+  const ts = [...p.texts].sort((a, b) => (a.y + a.h) - (b.y + b.h) || a.x - b.x);
+  const lines = [];
+  for (const t of ts) {
+    const b = t.y + t.h, last = lines[lines.length - 1];
+    if (last && Math.abs(b - (last[0].y + last[0].h)) <= Math.max(1.5, t.fs * .3)) last.push(t);
+    else lines.push([t]);
+  }
+  lines.forEach(l => l.sort((a, b) => a.x - b.x));
+  return lines;
+}
+// « 1-2,5 » → {1,2,5} ; vide ou illisible → toutes les pages.
+function parsePages(txt, n) {
+  const out = new Set();
+  String(txt || '').split(/[,; ]+/).filter(Boolean).forEach(part => {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/); if (!m) return;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    for (let k = Math.max(1, a); k <= Math.min(n, b); k++) out.add(k);
+  });
+  if (!out.size) for (let k = 1; k <= n; k++) out.add(k);
+  return out;
 }
 
 // ─── Branchements ────────────────────────────────────────────────────────────
@@ -449,6 +537,8 @@ drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
 drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); handleFile(e.dataTransfer.files[0]); };
 $('btn-similar').onclick = selectSimilar;
+$('doc-type').onchange = () => { refreshSel(); buildReport(); };
+$('pages-detail').oninput = () => buildReport();
 $('btn-clear').onclick = () => { sel.clear(); refreshSel(); };
 $('show-content').onchange = e => document.querySelectorAll('.page-wrap').forEach(w => w.classList.toggle('blank', !e.target.checked));
 $('copy').onclick = async () => {

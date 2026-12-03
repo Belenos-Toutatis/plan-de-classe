@@ -562,6 +562,20 @@ html[data-theme="dark"] .td-ghost{background:rgba(30,38,48,.96);color:var(--ink-
 .trombi-keep{font-size:.88em;display:inline-flex;gap:5px;align-items:center}
 .trombi-card.chk{border:1.5px solid var(--warn-fg)}
 .trombi-card.ok{border-left:3px solid var(--ok-fg)}
+.fmbn-tbl{width:100%;border-collapse:collapse;font-size:.88em}
+.fmbn-tbl td{padding:4px 6px;border-bottom:1px solid var(--rule-line-soft);vertical-align:middle}
+.fmbn-tbl td:last-child{width:42%}
+.fmbn-tbl select{width:100%;font-size:.95em}
+.fmbn-tbl tr.off td{opacity:.6}
+.fmbn-tbl tr.chk td:first-child{box-shadow:inset 3px 0 var(--warn-fg)}
+.fmbn-ph{width:40px;height:40px;object-fit:cover;border-radius:4px;display:block}
+div.fmbn-ph{font-size:1.2em;color:var(--ink-deep)}
+.rw-admin-c{border:1px solid var(--rule-line);border-radius:var(--radius-md);padding:6px 9px;margin-top:6px;font-size:.9em;background:var(--paper)}
+.rw-admin-c .rw-admin-l{color:var(--pencil);font-size:.88em}
+.rw-admin-c a{color:var(--link-fg)}
+.rw-admin-c ul{margin:3px 0 0;padding-left:0;list-style:none}
+.rw-admin-c li{margin:2px 0}
+.rw-admin-adr{white-space:pre-line}
 
 /* 🖼 Trombinoscope (affichage) */
 .tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tv-w,130px),1fr));gap:12px}
@@ -4647,6 +4661,7 @@ body.topbar-free #topbar { position: static !important; }
           <div class="dd-menu add-menu">
             <button onclick="closeAllDd();openMod('ms')"><b>👤 Un élève</b><span>Saisir nom, prénom, groupe, aménagements</span></button>
             <button onclick="closeAllDd();openImportStudents()"><b>👥 Plusieurs élèves</b><span>Coller une liste ou ouvrir un fichier (Pronote, tableur)</span></button>
+            <button onclick="closeAllDd();openFichesMbnImport()"><b>🪪 Fiches élèves MBN</b><span>PDF de MBN : crée la classe ou met à jour ses élèves (naissance, régimes, responsables, photo)</span></button>
             <div class="dd-sep"></div>
             <button onclick="closeAllDd();openMod('mc')"><b>🏫 Une classe</b><span>Nouvelle classe</span></button>
           </div></span>
@@ -5770,6 +5785,20 @@ body.topbar-free #topbar { position: static !important; }
   </div>
 </div>
 
+<!-- 🪪 Fiches élèves de MBN (v2.177.0) : un PDF par classe ; crée la classe et les élèves qui manquent,
+     met à jour les autres (naissance, groupes, régimes, responsables, photo, PP). -->
+<div id="mfmbn" class="mo" onclick="closeMod(this,event)">
+  <div class="mb" style="width:min(1040px,97vw);max-width:1040px">
+    <h2>🪪 Fiches élèves de MBN</h2>
+    <input type="file" id="fmbn-file" accept="application/pdf,.pdf" multiple style="display:none" onchange="_fmbnFiles(this.files)">
+    <div id="fmbn-body" style="max-height:66vh;overflow-y:auto;padding-right:4px"></div>
+    <div class="ma" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-g" onclick="closeMod2('mfmbn')" style="margin-left:auto">Annuler</button>
+      <button class="btn btn-p" id="fmbn-go" onclick="_fmbnSave()" disabled>✓ Importer</button>
+    </div>
+  </div>
+</div>
+
 <!-- 🖼 Trombinoscope d'une classe (affichage + impression) -->
 <div id="mtrombiview" class="mo" onclick="closeMod(this,event)">
   <!-- Trombinoscope — refonte v2.118.0 (maquette validée le 2026-10-07) : classes en pastilles,
@@ -6222,6 +6251,7 @@ body.topbar-free #topbar { position: static !important; }
       <p style="margin:0 0 6px;font-size:.92em;line-height:1.55">⚠️ Si tu stockes des données pédagogiques sensibles (PPRE, PPS, PAI, ULIS, absences récurrentes), pense à <strong>déclarer cet outil à ton DPO d'établissement</strong> (un mail à <code>dpo@ac-&lt;ton-académie&gt;.fr</code> suffit en général). Détails complets : <a href="https://github.com/Belenos-Toutatis/plan-de-classe#-vie-privée--rgpd" target="_blank" rel="noopener">README → Vie privée &amp; RGPD</a>.</p>
       <p style="margin:0 0 10px;font-size:.92em;line-height:1.55">🎙 <strong>Sonomètre</strong> : si tu actives la surveillance du niveau sonore (bouton 🎙 du bandeau), le micro est analysé <strong>en temps réel et en local</strong> — aucun son n'est enregistré ni transmis. L'accès micro exige un contexte sécurisé (HTTPS ou <code>localhost</code>).</p>
       <p style="margin:0 0 10px;font-size:.92em;line-height:1.55">📷 <strong>Photos des élèves</strong> : le trombinoscope PDF est lu <strong>dans ton navigateur</strong>, rien n'est envoyé. Les photos sont enregistrées dans le sous-dossier <code>photos/</code> de ton dossier de sauvegarde — avec la sync Nextcloud, elles suivent le même chemin que tes JSON. Une photo d'identité est une donnée personnelle : mentionne-la aussi dans ta déclaration au DPO, et supprime ce dossier quand tu n'en as plus l'usage (la réinitialisation de fin d'année ne le vide pas).</p>
+      <p style="margin:0 0 10px;font-size:.92em;line-height:1.55">🪪 <strong>Fiches élèves de MBN</strong> : le PDF est lu <strong>dans ton navigateur</strong>. Date de naissance, régimes et <strong>coordonnées des responsables</strong> (téléphones, courriels, adresses) sont enregistrés dans ton fichier de sauvegarde, avec les élèves. Ils ne s'affichent que dans la fiche de l'élève, repliés, jamais en mode confidentiel, et ne partent pas dans le fichier pour un collègue. À mentionner aussi au DPO ; ils disparaissent avec l'élève.</p>
       <!-- Jauge d'occupation — peuplée par _renderStorageGauge() à l'ouverture de la modale.
            Le quota affiché vient de navigator.storage.estimate(), pas d'une estimation en dur. -->
       <div id="about-storage" class="sto-box">
@@ -10367,11 +10397,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.176.0';
+const APP_VERSION    = '2.177.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-03T00:37:27Z';
+const APP_BUILD_DATE = '2026-12-03T06:05:22Z';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -11320,6 +11350,8 @@ function postLoadHook() {
     // Arrivées/départs en cours d'année : null = présent par défaut
     if (typeof stu.arrivalDate   === 'undefined') stu.arrivalDate   = null;
     if (typeof stu.departureDate === 'undefined') stu.departureDate = null;
+    // 🪪 Fiche élève MBN (v2.177.0) : un objet, ou rien (valeur d'un JSON forgé → retirée).
+    if (stu.admin != null && (typeof stu.admin !== 'object' || Array.isArray(stu.admin))) delete stu.admin;
   }
   // Migration : chaque salle a un map posTagId pour les places affectées à un tag
   // (mutuellement exclusif avec room.groupes — une place est soit dans une zone
@@ -37491,6 +37523,151 @@ function _trombiResolveClass(label) {
   return null;
 }
 
+// ─── Fiches élèves de MBN (v2.177.0) : identité, scolarité, responsables, photo ──────────
+// Mise en page apprise par le rapport ANONYMISÉ de outils/diagnostic-pdf.html (2026-12-03),
+// jamais par le PDF lui-même : une page par élève (A4) ; photo 50 × 50 pt en haut à gauche ;
+// « Prénom NOM » en 12 pt ; « 13 ans - JJ/MM/AAAA » ; « Prof. principal M. X » ; libellés à
+// gauche (Classe, Groupes, Régime de ½ pension, Régime de sortie) et valeurs alignées plus à
+// droite ; « Contacts légaux » dans la moitié droite (« Mme Prénom NOM (Responsable légal) »,
+// puis Tél. mobile / domicile / professionnel, Email, Adresse sur plusieurs lignes) ; plus bas,
+// le bloc des absences (« … du 1 sept. 2026 au 3 déc. 2026 », dont les dates sont IGNORÉES) ;
+// pied « Édité le : JJ/MM/AAAA ». Une fiche longue continue sur une page de suite, sans en-tête.
+const _FMBN_PARTICLES = new Set(['de', 'du', 'des', "d'", 'da', 'di', 'del', 'van', 'von', 'le', 'la', 'ben', 'el']);
+// « Jean-Baptiste MARTINEAU DE LA ROCHE » → { prenom, nom } : le nom commence au premier mot
+// tout en majuscules (une particule en minuscules juste avant lui en fait partie).
+function _fmbnSplitName(full) {
+  const toks = String(full || '').trim().split(/\s+/).filter(Boolean);
+  const isUp = t => /\p{L}/u.test(t) && t === t.toLocaleUpperCase('fr') && t !== t.toLocaleLowerCase('fr');
+  let k = toks.findIndex((t, i) => i > 0 && isUp(t));
+  if (k < 0) k = toks.length > 1 ? toks.length - 1 : 0;
+  while (k > 1 && _FMBN_PARTICLES.has(toks[k - 1].toLowerCase())) k--;
+  return { prenom: toks.slice(0, k).join(' '), nom: toks.slice(k).join(' ') };
+}
+// Rangées : lignes de même ligne de base (à 1,5 pt près), de haut en bas, triées de gauche à droite.
+function _fmbnRows(lines) {
+  const rows = [];
+  for (const l of [...lines].sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const r = rows.find(r => Math.abs(r.y - l.y) <= 1.5);
+    if (r) r.ls.push(l); else rows.push({ y: l.y, ls: [l] });
+  }
+  rows.forEach(r => r.ls.sort((a, b) => a.x - b.x));
+  return rows;
+}
+const _fmbnJoin = ls => ls.map(l => l.text).join(' ').replace(/\s+/g, ' ').trim();
+// Abscisse la plus fréquente (arrondie au point) : colonne des valeurs.
+function _fmbnModeX(ls) {
+  const n = new Map();
+  for (const l of ls) { const k = Math.round(l.x); n.set(k, (n.get(k) || 0) + 1); }
+  let best = null, bn = 0;
+  for (const [k, c] of n) if (c > bn || (c === bn && k < best)) { best = k; bn = c; }
+  return best;
+}
+const _FMBN_FIELD_RE = /^(t[ée]l[ée]?(?:phone)?\.?\s*(?:mobile|portable|domicile|fixe|personnel|professionnel|pro|travail|bureau)?|portable|mobile|e-?mail|courriel|m[ée]l|adresse|fax)\b\s*:?\s*/i;
+function _fmbnContactField(label) {
+  const t = _trombiNorm(label);
+  if (/mail|courriel|^mel\b/.test(t)) return 'email';
+  if (/^adresse/.test(t)) return 'adresse';
+  if (/mobile|portable/.test(t)) return 'mobile';
+  if (/domicile|fixe|personnel/.test(t)) return 'domicile';
+  if (/profession|\bpro\b|travail|bureau/.test(t)) return 'pro';
+  if (/^tel|^fax/.test(t)) return 'tel';
+  return null;
+}
+// Une page → un élève, ou null (page de suite, page vide). `lines` : sortie de _trombiLines
+// (repère du PDF, y vers le HAUT) ; `photos` : images d'au moins 30 pt de côté.
+function _fmbnParsePage(lines, photos) {
+  const contactsT = lines.find(l => /^contacts?\s+l[ée]gaux\b/i.test(l.text));
+  const colR = contactsT ? contactsT.x - 20 : Infinity;
+  const clsLbl = lines.filter(l => l.x < colR && /^classe\s*:?$/i.test(l.text)).sort((a, b) => b.y - a.y)[0];
+  if (!clsLbl) return null;
+  const nameL = lines.filter(l => l.x < colR && l.size >= 10 && l.y > clsLbl.y).sort((a, b) => b.y - a.y)[0];
+  if (!nameL) return null;
+  // Fin de l'en-tête : premier titre (grand corps) sous la classe, ou la ligne « … du J mois AAAA au … ».
+  const stop = lines.filter(l => l !== contactsT && l.y < clsLbl.y - 1 && (l.size >= 10 || /\bdu\s+\d{1,2}\s+\S+\s+\d{4}\s+au\b/i.test(l.text)))
+    .sort((a, b) => b.y - a.y)[0];
+  const yMin = stop ? stop.y + 1 : -Infinity;
+  const zone = lines.filter(l => l.y > yMin && l !== contactsT);
+  const st = { text: '', nom: '', prenom: '', naissance: null, pp: '', classe: '', groupes: [], regime: '', sortie: '', autres: [], responsables: [], photo: null };
+  Object.assign(st, _fmbnSplitName(nameL.text));
+  st.text = `${st.nom} ${st.prenom}`.trim();
+  // Colonne de gauche : identité au-dessus de « Classe », puis champs libellé → valeur.
+  const left = zone.filter(l => l.x < colR && l !== nameL);
+  const valX = nameL.x - 4;
+  for (const l of left) {
+    if (l.y <= clsLbl.y + 0.5) continue;
+    let m;
+    if (!st.naissance && (m = /(\d{1,2}\/\d{1,2}\/\d{4})/.exec(l.text))) st.naissance = _impNormDate(m[1]) || null;
+    if (!st.pp && (m = /(?:^|\s)prof(?:\.|esseure?s?)?\s*principa\w*\s*:?\s*(.*)$/i.exec(l.text))) {
+      st.pp = m[1].trim() || _fmbnJoin(left.filter(o => o !== l && Math.abs(o.y - l.y) <= 1.5 && o.x > l.x));
+      st.pp = _trombiDedupNames(st.pp);
+    }
+  }
+  const fields = [];
+  for (const r of _fmbnRows(left.filter(l => l.y <= clsLbl.y + 1.5))) {
+    const lab = _fmbnJoin(r.ls.filter(l => l.x < valX)), val = _fmbnJoin(r.ls.filter(l => l.x >= valX));
+    const last = fields[fields.length - 1];
+    if (lab && val) fields.push({ lab, val });
+    else if (lab && last) last.lab += ' ' + lab;          // « Régime de » / « ½ pension »
+    else if (val && last) last.val += ' ' + val;          // valeur sur deux lignes (groupes)
+  }
+  for (const f of fields) {
+    const k = _trombiNorm(f.lab), v = f.val.replace(/\s+/g, ' ').trim();
+    if (/^classe/.test(k)) st.classe = v;
+    else if (/^groupe/.test(k)) st.groupes = v.split(/\s*[,;]\s*/).map(s => s.trim()).filter(Boolean);
+    else if (/sortie/.test(k)) st.sortie = v;
+    else if (/pension|regime|restaura|cantine/.test(k)) st.regime = v;
+    else st.autres.push({ k: f.lab.replace(/\s+/g, ' ').trim(), v });
+  }
+  // Colonne de droite : contacts légaux.
+  if (contactsT) {
+    const right = zone.filter(l => l.x >= colR);
+    const vx = _fmbnModeX(right.filter(l => l.x > contactsT.x + 40 && !/^\(/.test(l.text)));
+    const vX = vx != null ? vx - 4 : Infinity;
+    let cur = null, lastF = null;
+    for (const r of _fmbnRows(right)) {
+      let lab = _fmbnJoin(r.ls.filter(l => l.x < vX)), val = _fmbnJoin(r.ls.filter(l => l.x >= vX));
+      let f = lab ? _fmbnContactField(lab) : null;
+      // Libellé et valeur collés dans une même ligne (« Tél. mobile +33 6… »).
+      if (lab && !val) { const m = _FMBN_FIELD_RE.exec(lab); if (m && m[0].length < lab.length && _fmbnContactField(m[0])) { f = _fmbnContactField(m[0]); val = lab.slice(m[0].length).trim(); } }
+      if (lab && !f) {
+        // En-tête d'un contact : « Mme Prénom NOM (Responsable légal) ».
+        const whole = (lab + ' ' + val).trim(), m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(whole);
+        cur = { nom: (m ? m[1] : whole).trim(), lien: m ? m[2].trim() : '', mobile: '', domicile: '', pro: '', tel: '', email: '', adresse: '' };
+        st.responsables.push(cur); lastF = null;
+      } else if (f && cur) {
+        if (f === 'adresse') cur.adresse = val; else if (!cur[f]) cur[f] = val; else cur[f] += ' / ' + val;
+        lastF = f;
+      } else if (!lab && val && cur && lastF === 'adresse') cur.adresse += '\n' + val;
+    }
+    st.responsables.forEach(c => { for (const k of Object.keys(c)) if (c[k] === '') delete c[k]; });
+  }
+  // Photo : la plus haute de l'en-tête.
+  st.photo = (photos || []).filter(im => im.y1 > yMin).sort((a, b) => b.y1 - a.y1 || a.x0 - b.x0)[0] || null;
+  return st;
+}
+// Lit le PDF des fiches. Retour : { students: [{ …, page, jpeg }], date ('AAAA-MM-JJ' | null), classLabel, pp, pages }.
+async function _fmbnParsePdf(u8) {
+  const doc = await _pdfOpen(u8);
+  const pages = _pdfPages(doc);
+  if (!pages.length) throw new Error('Aucune page trouvée dans ce PDF.');
+  const fontCache = new Map(), students = [];
+  let date = null;
+  for (let p = 0; p < pages.length; p++) {
+    const { glyphs, images } = await _pdfScanPage(doc, pages[p], fontCache);
+    const lines = _trombiLines(glyphs);
+    if (!date) for (const l of lines) { const m = /[ée]dit[ée]e?\s+le\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i.exec(l.text); if (m) { date = _impNormDate(m[1]) || null; break; } }
+    const st = _fmbnParsePage(lines, images.filter(im => im.x1 - im.x0 >= 30 && im.y1 - im.y0 >= 30));
+    if (!st) continue;
+    st.page = p + 1;
+    st.jpeg = null;
+    if (st.photo) { try { st.jpeg = await _pdfImageJpeg(doc, st.photo.o); } catch (e) { st.jpeg = null; } }
+    delete st.photo;
+    students.push(st);
+  }
+  const most = arr => { const n = new Map(); arr.filter(Boolean).forEach(v => n.set(v, (n.get(v) || 0) + 1)); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; };
+  return { students, date, classLabel: most(students.map(s => s.classe)), pp: most(students.map(s => s.pp)), pages: pages.length };
+}
+
 // ─── Stockage : <dossier de sauvegarde>/photos/<sid>.jpg ─────────────────────
 const _photos = { sids: new Set(), urls: new Map(), ready: false, lastTry: 0 };
 async function _photosDir(write, ask) { return _dataSubdir(PHOTOS_SUBDIR, write, ask); }
@@ -37633,7 +37810,14 @@ async function _trombiFiles(fileList) {
   let first = null;
   for (const f of pdfs) {
     try {
-      const res = await _trombiParsePdf(new Uint8Array(await f.arrayBuffer()));
+      const u8 = new Uint8Array(await f.arrayBuffer());
+      // Un PDF « Fiches élèves » de MBN déposé ici : on n'en prend que les photos (v2.177.0).
+      const fm = await _fmbnParsePdf(u8.slice()).catch(() => null);
+      const withPh = fm ? fm.students.filter(s => s.jpeg) : [];
+      const res = withPh.length
+        ? { header: { classLabel: fm.classLabel || null, count: withPh.length, pp: fm.pp || null, year: null, date: fm.date ? _fmtDateFr(fm.date) : null, school: null },
+            entries: withPh.map(s => ({ page: s.page, lines: [s.text], text: s.text, jpeg: s.jpeg })) }
+        : await _trombiParsePdf(u8);
       res.entries.forEach(e => { e.url = e.jpeg ? URL.createObjectURL(new Blob([e.jpeg], { type: 'image/jpeg' })) : null; });
       const auto = _trombiResolveClass(res.header.classLabel);
       const it = { kind: 'pdf', label: res.header.classLabel || f.name, header: res.header, entries: res.entries, classId: auto || getCls()?.id || null, classAuto: !!auto, savePP: false };
@@ -37707,7 +37891,7 @@ function renderTrombi() {
     : `<div class="al al-w" style="margin:0 0 10px">⚠️ Aucun dossier de sauvegarde n'est choisi. Les photos sont rangées dans un sous-dossier <code>${PHOTOS_SUBDIR}/</code> du dossier où l'app enregistre ses JSON.
         <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="_trombiPickDir()">📂 Choisir le dossier de sauvegarde</button></div>`;
   const drop = `<div class="trombi-drop" ondragover="event.preventDefault();this.classList.add('drop')" ondragleave="this.classList.remove('drop')" ondrop="_trombiDrop(event)">
-      <div>Dépose ici <b>un ou plusieurs PDF</b> de trombinoscope MBN (un par classe), ou des <b>images</b> nommées « NOM Prénom.jpg ».</div>
+      <div>Dépose ici <b>un ou plusieurs PDF</b> de trombinoscope ou de fiches élèves MBN (un par classe), ou des <b>images</b> nommées « NOM Prénom.jpg ».</div>
       <div style="margin-top:6px"><button class="btn btn-p btn-sm" onclick="document.getElementById('trombi-file').click()">📄 Choisir des PDF ou des images…</button>
         <button class="btn btn-g btn-sm" onclick="document.getElementById('trombi-dir').click()">📁 Choisir un dossier d'images…</button></div>
       <div class="muted-line" style="margin:6px 0 0">Les fichiers sont lus dans le navigateur et ne sont envoyés nulle part. <span id="trombi-busy"></span></div></div>`;
@@ -37798,6 +37982,246 @@ async function _trombiSave() {
   closeMod2('mtrombi');
   _photosChanged();
   toast(ko ? `📷 ${ok} photo(s) enregistrée(s), ${ko} en échec (voir la console).` : `📷 ${ok} photo${ok > 1 ? 's' : ''} enregistrée${ok > 1 ? 's' : ''}.`, ko ? 'warn' : undefined);
+}
+
+// ─── 🪪 Import des fiches élèves de MBN (modale `mfmbn`, v2.177.0) ───────────
+// Un PDF = une classe (un lot). Chaque fiche est associée à un élève de la classe (nom), ou
+// devient un nouvel élève ; la classe est créée si elle n'existe pas. On enregistre, selon les
+// cases : la scolarité (date de naissance, groupes, régimes) et les responsables dans
+// `stu.admin`, la photo dans le dossier de sauvegarde (comme 📷 Photos), le professeur principal.
+let _fmbn = null;
+function openFichesMbnImport() {
+  _fmbnReleaseAll();
+  _fmbn = { items: [], cur: 0, filter: 'all', ident: true, contacts: true, photos: true, keep: true, room: null };
+  const inp = document.getElementById('fmbn-file'); if (inp) inp.value = '';
+  renderFmbn();
+  openMod('mfmbn');
+}
+const _fmbnItem = () => _fmbn?.items[_fmbn.cur] || null;
+function _fmbnReleaseAll() { if (_fmbn?.items) for (const it of _fmbn.items) for (const e of it.entries) if (e.url) URL.revokeObjectURL(e.url); }
+function _fmbnBusy(msg) { const el = document.getElementById('fmbn-busy'); if (el) el.textContent = msg; }
+function _fmbnDrop(e) { e.preventDefault(); e.currentTarget.classList.remove('drop'); _fmbnFiles(e.dataTransfer?.files); }
+async function _fmbnFiles(fileList) {
+  const files = [...(fileList || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!_fmbn) return;
+  if (!files.length) { toast('⚠️ Choisis le PDF des fiches élèves exporté de MBN.', 'warn'); return; }
+  _fmbnBusy(`⏳ Lecture de ${files.length} fichier${files.length > 1 ? 's' : ''}…`);
+  let first = null;
+  for (const f of files) {
+    try {
+      const res = await _fmbnParsePdf(new Uint8Array(await f.arrayBuffer()));
+      if (!res.students.length) { appAlert('Fiches élèves introuvables', `${f.name} : aucune fiche reconnue. Est-ce bien l'export « Fiches élèves » de MBN ? (Pour un trombinoscope, utilise 📷 Photos.)`, 'warn'); continue; }
+      res.students.forEach(e => { e.url = e.jpeg ? URL.createObjectURL(new Blob([e.jpeg], { type: 'image/jpeg' })) : null; });
+      const auto = _trombiResolveClass(res.classLabel);
+      const it = { label: res.classLabel || f.name, file: f.name, date: res.date, pp: res.pp, entries: res.students,
+                   classId: auto || (res.classLabel ? '__new' : (getCls()?.id || '__new')), classAuto: !!auto, savePP: false };
+      _fmbnSetPP(it);
+      _fmbnRematch(it);
+      _fmbn.items.push(it); if (first == null) first = _fmbn.items.length - 1;
+    } catch (e) {
+      console.warn('Import des fiches élèves :', f.name, e);
+      appAlert('Lecture du PDF impossible', `${f.name} : ${(e && e.message) || e}`, 'error');
+    }
+  }
+  if (first != null) _fmbn.cur = first;
+  _fmbnBusy('');
+  renderFmbn();
+}
+function _fmbnSetPP(it) { const cls = S.classes[it.classId]; it.savePP = !!(it.pp && (!cls || !cls.profPrincipal)); }
+// Identifiant et nom de la classe à créer d'après le libellé lu (« 5B »).
+function _fmbnNewClassId(it) { return _impClassIdFromLabel(it.label) || 'CLASSE'; }
+// Association des fiches : élèves de la classe d'abord ; à défaut, un homonyme exact dans une
+// autre classe réelle (mis à jour, reste dans sa classe) ; sinon « nouvel élève ».
+function _fmbnRematch(it) {
+  it = it || _fmbnItem(); if (!it) return;
+  const inCls = it.classId && it.classId !== '__new' ? _trombiStudents(it.classId) : [];
+  const props = _trombiMatch(it.entries.map(e => e.text), inCls);
+  const others = _memoRealClasses().filter(c => c.id !== it.classId).flatMap(c => (c.eleves || []).map(id => S.eleves[id])).filter(Boolean);
+  it.entries.forEach((e, i) => {
+    e.sid = props[i].sid; e.score = props[i].score; e.auto = !!e.sid; e.elsewhere = false;
+    if (!e.sid) {
+      const ex = others.filter(s => _trombiScore(e.text, s) >= 100);
+      if (ex.length === 1 && !it.entries.some((o, j) => j !== i && o.sid === ex[0].id)) { e.sid = ex[0].id; e.score = 100; e.auto = true; e.elsewhere = true; }
+    }
+    e.mode = e.sid ? 'upd' : 'new';
+  });
+}
+function _fmbnSetClass(cid) {
+  const it = _fmbnItem(); if (!it) return;
+  it.classId = cid || '__new'; it.classAuto = true;
+  _fmbnSetPP(it); _fmbnRematch(it); renderFmbn();
+}
+// Choix dans la liste d'une fiche : « new », « skip » ou un sid.
+function _fmbnSetTarget(i, v) {
+  const it = _fmbnItem(); const e = it?.entries[i]; if (!e) return;
+  if (v === 'new' || v === 'skip') { e.mode = v; e.sid = null; }
+  else {
+    _fmbn.items.forEach(x => x.entries.forEach(o => { if (o !== e && o.sid === v) { o.sid = null; o.mode = 'new'; o.auto = false; } }));
+    e.mode = 'upd'; e.sid = v; e.elsewhere = !(S.classes[it.classId]?.eleves || []).includes(v);
+  }
+  e.auto = false;
+  renderFmbn();
+}
+function _fmbnSet(k, v) { if (_fmbn) { _fmbn[k] = v; renderFmbn(); } }
+const _fmbnToCheck = e => e.mode === 'new' || e.elsewhere || (e.mode === 'upd' && e.auto && e.score < 100);
+function _fmbnRegimeShort(v) {
+  const t = _trombiNorm(v);
+  if (!t) return '';
+  if (/demi/.test(t)) return 'Demi-pensionnaire';
+  if (/intern/.test(t)) return 'Interne';
+  if (/extern/.test(t)) return 'Externe';
+  return v;
+}
+// Téléphone : « +33 6 11 22 33 44 » s'affiche « 06 11 22 33 44 » ; lien tel: sans espaces.
+function _fmbnTelFr(v) { const m = /^\+33\s*\(?0?\)?\s*([1-9])(.*)$/.exec(String(v || '').trim()); return m ? ('0' + m[1] + m[2]).replace(/\s+/g, ' ') : String(v || '').trim(); }
+function _fmbnTelHref(v) { return 'tel:' + String(v || '').replace(/[^\d+]/g, ''); }
+function _fmbnRoomHTML() {
+  const ch = _fmbn.room || (_fmbn.room = _impDefaultRoomChoice(getCls()));
+  const opts = Object.entries(S.salles || {}).map(([id, sl]) => `<option value="existing:${_escAttr(id)}"${ch.mode === 'existing' && ch.salleId === id ? ' selected' : ''}>${_escName(sl.nom)} (${sl.rows}×${sl.cols})</option>`).join('')
+    + `<option value="shared"${ch.mode !== 'existing' ? ' selected' : ''}>➕ Une nouvelle salle (4×10)</option>`;
+  return `<label style="font-size:.9em">🏫 Salle de la nouvelle classe : <select onchange="_fmbn.room=this.value.startsWith('existing:')?{mode:'existing',salleId:this.value.slice(9)}:{mode:'shared',name:'Salle '+_fmbnItem().label};renderFmbn()">${opts}</select></label>`;
+}
+function renderFmbn() {
+  const box = document.getElementById('fmbn-body'), btn = document.getElementById('fmbn-go');
+  if (!box || !_fmbn) return;
+  const items = _fmbn.items;
+  const drop = `<div class="trombi-drop" ondragover="event.preventDefault();this.classList.add('drop')" ondragleave="this.classList.remove('drop')" ondrop="_fmbnDrop(event)">
+      <div>Dépose ici le PDF <b>« Fiches élèves »</b> exporté de MBN (un par classe ; plusieurs d'un coup possible).</div>
+      <div style="margin-top:6px"><button class="btn btn-p btn-sm" onclick="document.getElementById('fmbn-file').click()">📄 Choisir le PDF…</button></div>
+      <div class="muted-line" style="margin:6px 0 0">Le fichier est lu dans le navigateur et n'est envoyé nulle part. <span id="fmbn-busy"></span></div></div>`;
+  const nNew = items.reduce((t, it) => t + it.entries.filter(e => e.mode === 'new').length, 0);
+  const nUpd = items.reduce((t, it) => t + it.entries.filter(e => e.mode === 'upd').length, 0);
+  if (btn) { btn.disabled = !(nNew + nUpd); btn.textContent = `✓ Importer ${nNew + nUpd} fiche${nNew + nUpd > 1 ? 's' : ''}${nNew ? ` (dont ${nNew} ${nNew > 1 ? 'nouveaux élèves' : 'nouvel élève'})` : ''}`; }
+  if (!items.length) { box.innerHTML = drop + `<div class="muted-line">On y trouve, pour chaque élève : nom, prénom, date de naissance, classe, professeur principal, groupes (options), régime de demi-pension, régime de sortie, coordonnées des responsables légaux et photo.</div>`; return; }
+  const pill = (on, oc, lbl, tip) => `<button type="button" class="btn btn-sm mvc-chip${on ? ' on' : ''}" onclick="${oc}"${tip ? ` title="${_escAttr(tip)}"` : ''}>${lbl}</button>`;
+  const lots = items.map((it, k) => {
+    const chk = it.entries.filter(_fmbnToCheck).length;
+    const nm = it.classId === '__new' ? `✚ ${_escName(it.label)}` : _escName(S.classes[it.classId]?.nom || it.label);
+    return pill(k === _fmbn.cur, `_fmbn.cur=${k};renderFmbn()`, `${nm} · ${it.entries.length}` + (chk ? ` · <span class="trombi-warn">${chk} à vérifier</span>` : ' ✓'), 'PDF : ' + it.file);
+  }).join('');
+  const it = _fmbnItem(), cls = S.classes[it.classId];
+  const studs = it.classId === '__new' ? [] : _trombiStudents(it.classId);
+  const taken = new Set(items.flatMap(x => x.entries.map(e => e.sid)).filter(Boolean));
+  const newId = _fmbnNewClassId(it);
+  const clsOpts = `<option value="__new"${it.classId === '__new' ? ' selected' : ''}>✚ Créer la classe « ${_escName(it.label)} »${S.classes[newId] ? '' : ` (${_escName(newId)})`}</option>`
+    + _memoRealClasses().map(c => `<option value="${_escAttr(c.id)}"${c.id === it.classId ? ' selected' : ''}>${_escName(c.nom)}</option>`).join('');
+  let head = `<div class="trombi-head">
+    <div><b>Classe du PDF :</b> ${_escName(it.label)} → <select onchange="_fmbnSetClass(this.value)" aria-label="Classe de l'app où importer ce PDF">${clsOpts}</select>
+      ${it.classAuto || it.classId === '__new' ? '' : '<span class="trombi-warn">⚠ à vérifier</span>'}${it.date ? ` · édité le ${_escName(_fmtDateFr(it.date))}` : ''}</div>`;
+  if (it.classId === '__new') head += `<div>${_fmbnRoomHTML()}</div>`;
+  if (it.pp) head += `<div><label><input type="checkbox" ${it.savePP ? 'checked' : ''} onchange="_fmbnItem().savePP=this.checked">
+      Renseigner le professeur principal : <b>${_escName(it.pp)}</b></label>${cls?.profPrincipal ? `<span class="muted-line" style="display:inline"> (actuellement : ${_escName(cls.profPrincipal)})</span>` : ''}</div>`;
+  head += '</div>';
+  const nNewL = it.entries.filter(e => e.mode === 'new').length, nUpdL = it.entries.filter(e => e.mode === 'upd').length;
+  const nChk = it.entries.filter(_fmbnToCheck).length;
+  const missing = studs.filter(st => !taken.has(st.id) && _stuActiveOn(st));
+  const syn = `<div class="bsynth" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin:8px 0">
+    ${_bsynthCard('Fiches du PDF', `<div class="bsynth-big">${it.entries.length}</div>`)}
+    ${_bsynthCard('Mises à jour', `<div class="bsynth-big">${nUpdL}</div><div class="bsynth-line">élèves déjà dans l'app</div>`)}
+    ${_bsynthCard('Nouveaux élèves', `<div class="bsynth-big">${nNewL}</div><div class="bsynth-line">${it.classId === '__new' ? 'classe créée' : 'ajoutés à la classe'}</div>`)}
+    ${_bsynthCard('À vérifier', `<div class="bsynth-big${nChk ? ' bsynth-down' : ''}">${nChk}</div><div class="bsynth-line">nouveau, nom approché, autre classe</div>`)}
+    ${it.classId === '__new' ? '' : _bsynthCard('Pas dans le PDF', `<div class="bsynth-big">${missing.length}</div><div class="bsynth-line">élèves de l'app</div>`)}</div>`;
+  const opt = (k, lbl, tip) => `<label class="trombi-keep" title="${_escAttr(tip)}"><input type="checkbox" ${_fmbn[k] ? 'checked' : ''} onchange="_fmbnSet('${k}',this.checked)"> ${lbl}</label>`;
+  const optsLine = `<div class="trombi-filt"><span class="tv-lbl">Importer</span>
+      ${opt('ident', '🎂 Naissance, groupes, régimes', 'Date de naissance, groupes (options), régime de demi-pension et régime de sortie')}
+      ${opt('contacts', '👪 Responsables', 'Noms, téléphones, courriels et adresses des responsables légaux')}
+      ${opt('photos', '📷 Photos', 'Rangées dans le dossier de sauvegarde, comme avec 📷 Photos')}
+      ${_fmbn.photos ? opt('keep', 'Garder les photos déjà présentes', 'Coché : un élève qui a déjà une photo la garde ; décoché : elle est remplacée') : ''}</div>`;
+  const filt = `<div class="trombi-filt"><span class="mvc-fp-chips"><span class="tv-lbl">Afficher</span>${pill(_fmbn.filter === 'all', "_fmbn.filter='all';renderFmbn()", 'Toutes')}${pill(_fmbn.filter === 'chk', "_fmbn.filter='chk';renderFmbn()", `À vérifier (${nChk})`)}</span></div>`;
+  const dirWarn = _fmbn.photos && !dirHandle && it.entries.some(e => e.jpeg)
+    ? `<div class="al al-w" style="margin:0 0 8px">⚠️ Aucun dossier de sauvegarde n'est choisi : les photos ne pourront pas être rangées (le reste sera importé). <button class="btn btn-p btn-sm" style="margin-left:6px" onclick="_trombiPickDir().then(renderFmbn)">📂 Choisir le dossier de sauvegarde</button></div>` : '';
+  const shown = it.entries.map((e, i) => [e, i]).filter(([e]) => _fmbn.filter === 'chk' ? _fmbnToCheck(e) : true);
+  const rows = shown.map(([e, i]) => {
+    const sopts = `<option value="new"${e.mode === 'new' ? ' selected' : ''}>✚ Nouvel élève</option><option value="skip"${e.mode === 'skip' ? ' selected' : ''}>— ignorer cette fiche —</option>`
+      + (e.elsewhere && e.sid && !studs.some(s => s.id === e.sid) ? `<option value="${_escAttr(e.sid)}" selected>${_escName(S.eleves[e.sid]?.nom)} ${_escName(S.eleves[e.sid]?.prenom)} · ${_escName(S.classes[S.eleves[e.sid]?.classe_id]?.nom || '')}</option>` : '')
+      + studs.map(st => `<option value="${_escAttr(st.id)}"${st.id === e.sid ? ' selected' : ''}>${_escName(st.nom)} ${_escName(st.prenom)}${taken.has(st.id) && st.id !== e.sid ? ' (déjà pris)' : ''}</option>`).join('');
+    const state = e.mode === 'skip' ? '<span class="trombi-st">ignorée</span>'
+      : e.mode === 'new' ? '<span class="trombi-st bad">✚ nouvel élève</span>'
+      : e.elsewhere ? `<span class="trombi-st bad" title="Cet élève est dans une autre classe de l'app : ses informations sont mises à jour, il reste dans sa classe">⚠ dans ${_escName(S.classes[S.eleves[e.sid]?.classe_id]?.nom || '?')}</span>`
+      : e.auto ? `<span class="trombi-st ok">${e.score >= 100 ? '✓ trouvé' : '≈ proche'}</span>` : '<span class="trombi-st ok">✎ choisi</span>';
+    const nResp = (e.responsables || []).length;
+    const info = [e.naissance ? '🎂 ' + _escName(_fmtDateFr(e.naissance)) : '', e.regime ? _escName(_fmbnRegimeShort(e.regime)) : '', e.sortie ? 'sortie ' + _escName(e.sortie) : '',
+      nResp ? `👪 ${nResp}` : '', e.jpeg ? (e.sid && _photoHas(e.sid) ? (_fmbn.keep ? '📷 gardée' : '📷 🔁') : '📷') : ''].filter(Boolean).join(' · ');
+    return `<tr class="${e.mode === 'skip' ? 'off' : ''}${_fmbnToCheck(e) ? ' chk' : ''}">
+      <td>${e.url ? `<img src="${e.url}" alt="" class="fmbn-ph">` : '<div class="fmbn-ph trombi-noimg">?</div>'}</td>
+      <td><b>${_escName(e.nom)}</b> ${_escName(e.prenom)}<div class="trombi-st">${info}</div></td>
+      <td><select onchange="_fmbnSetTarget(${i}, this.value)" aria-label="Élève de l'app pour la fiche ${_escAttr(e.text)}">${sopts}</select><div>${state}</div></td></tr>`;
+  }).join('') || '<tr><td colspan="3" class="muted-line">Rien à afficher avec ce filtre.</td></tr>';
+  const miss = missing.length ? `<div class="muted-line" style="margin-top:10px"><b>Dans la classe de l'app mais pas dans le PDF (${missing.length}) :</b> ${missing.map(st => _escName(st.nom + ' ' + st.prenom)).join(', ')} — rien ne change pour eux ; s'ils ont quitté la classe, pose une date de départ (✏️ Modifier).</div>` : '';
+  box.innerHTML = drop + `<div class="trombi-lots"><span class="tv-lbl">Fichiers lus</span>${lots}</div>` + head + syn + optsLine + dirWarn + filt
+    + `<table class="fmbn-tbl"><tbody>${rows}</tbody></table>` + miss
+    + `<div class="muted-line" style="margin-top:10px">🔒 Coordonnées des familles : données personnelles, enregistrées dans ton fichier de sauvegarde. Elles ne s'affichent que dans la fiche de l'élève, repliées, jamais en mode confidentiel ni dans le fichier pour un collègue.</div>`;
+}
+// Données administratives d'une fiche → stu.admin (le bloc importé remplace l'ancien).
+function _fmbnApplyAdmin(stu, e, date) {
+  const a = Object.assign({}, stu.admin || {});
+  if (_fmbn.ident) Object.assign(a, { naissance: e.naissance || null, groupes: (e.groupes || []).slice(), regime: e.regime || '', sortie: e.sortie || '', autres: (e.autres || []).map(o => ({ k: o.k, v: o.v })) });
+  if (_fmbn.contacts) a.responsables = (e.responsables || []).map(c => Object.assign({}, c));
+  a.maj = date || todayKey();
+  stu.admin = a;
+}
+async function _fmbnSave() {
+  if (!_fmbn) return;
+  const todo = _fmbn.items.filter(it => it.entries.some(e => e.mode !== 'skip'));
+  if (!todo.length) return;
+  pushUndo();
+  let nNew = 0, nUpd = 0;
+  const createdCls = [], photos = [], seen = new Set();
+  for (const it of todo) {
+    let cls = S.classes[it.classId];
+    if (it.classId === '__new' || !cls) {
+      const id = _fmbnNewClassId(it);
+      cls = S.classes[id];
+      if (!cls) {
+        const ch = _fmbn.room || _impDefaultRoomChoice(getCls());
+        const salleId = ch.mode === 'existing' && S.salles?.[ch.salleId] ? ch.salleId : createSalle(ch.name || `Salle ${it.label}`, 4, 10, []);
+        cls = _createClassBare(id, it.label, null, salleId);
+        if (cls) createdCls.push(cls.nom);
+      }
+      if (!cls) continue;
+      it.classId = cls.id;
+    }
+    if (it.savePP && it.pp) cls.profPrincipal = it.pp;
+    for (const e of it.entries) {
+      if (e.mode === 'skip') continue;
+      let stu = e.mode === 'upd' ? S.eleves[e.sid] : null;
+      if (!stu || seen.has(stu.id)) {
+        if (e.mode === 'upd') continue;
+        const id = uid();
+        stu = S.eleves[id] = { id, nom: (e.nom || '').toLocaleUpperCase('fr'), prenom: e.prenom || '', classe_id: cls.id, oublis: 0, non_travail: 0,
+          groupe: null, civilite: null, tags: [], arrivalDate: null, departureDate: null };
+        cls.eleves.push(id);
+        nNew++;
+      } else nUpd++;
+      seen.add(stu.id);
+      if (_fmbn.ident || _fmbn.contacts) _fmbnApplyAdmin(stu, e, it.date);
+      if (_fmbn.photos && e.jpeg && !(_fmbn.keep && _photoHas(stu.id))) photos.push({ sid: stu.id, jpeg: e.jpeg });
+    }
+  }
+  save();
+  if (createdCls.length) refreshSelector();
+  if (!getCls() && todo[0] && S.classes[todo[0].classId]) switchClass(todo[0].classId);
+  const cur = getCls(); if (cur && typeof _refreshHdrClassInfo === 'function') _refreshHdrClassInfo(cur);
+  try { renderStudents(); renderUnplaced(); } catch (e) {}
+  if (typeof renderClasses === 'function') try { renderClasses(); } catch (e) {}
+  let ok = 0, ko = 0, noDir = false;
+  if (photos.length) {
+    const dir = await _photosDir(true, true);
+    if (!dir) noDir = true;
+    else {
+      for (const p of photos) { try { await _photoWrite(dir, p.sid, p.jpeg); ok++; } catch (err) { ko++; console.warn('Photo non écrite', p.sid, err); } }
+      try { localStorage.setItem('planClasse_photosKnown', '1'); } catch (e) {}
+      _photos.ready = true;
+    }
+  }
+  _fmbnReleaseAll(); _fmbn = null;
+  closeMod2('mfmbn');
+  if (ok) _photosChanged();
+  const parts = [`🪪 ${nUpd + nNew} fiche${nUpd + nNew > 1 ? 's' : ''} importée${nUpd + nNew > 1 ? 's' : ''}`];
+  if (nNew) parts.push(`${nNew} ${nNew > 1 ? 'nouveaux élèves' : 'nouvel élève'}`);
+  if (createdCls.length) parts.push(`classe créée : ${createdCls.join(', ')}`);
+  if (ok) parts.push(`${ok} photo${ok > 1 ? 's' : ''}`);
+  toast(parts.join(' · ') + (noDir ? ' — photos non rangées : dossier de sauvegarde inaccessible.' : ko ? ` — ${ko} photo(s) en échec.` : '.'), noDir || ko ? 'warn' : undefined);
 }
 
 // ─── Affichage : survol d'un nom (tous les onglets) ──────────────────────────
@@ -42275,6 +42699,14 @@ function createDemo(opts) {
     if (cls.eleves[5])  S.eleves[cls.eleves[5]].reminders  = [_mkRem('📥 Récupérer un document, un livre ou du matériel')];
     if (cls.eleves[10]) S.eleves[cls.eleves[10]].reminders = [_mkRem('📞 Appeler / contacter les parents — point comportement')];
     if (cls.eleves[15]) S.eleves[cls.eleves[15]].reminders = [_mkRem('✍️ Faire signer un mot dans le carnet')];
+    // 🪪 Fiches élèves MBN (inventées) : naissance, régimes, responsables — pour montrer le bloc de la fiche.
+    { const y = _defaultSchoolYear() - (17 - (parseInt(alloc.id[0]) || 6)), lv = alloc.id.replace(/\D.*$/, '');
+      [[1, '03-14', 'Sophie', 'Marc', 'DEMI-PENSIONNAIRE DANS L\'ETABLISSEMENT', 'R1'], [6, '11-02', 'Nadia', null, 'EXTERNE LIBRE', 'S2']].forEach(([k, md, mere, pere, reg, so], j) => {
+        const st = S.eleves[cls.eleves[k]]; if (!st) return;
+        const nom = st.nom, resp = [{ nom: `Mme ${mere} ${nom}`, lien: 'Responsable légal', mobile: `+33 6 0${j + 1} 2${k} 3${ofs} 4${j}`, email: `${mere.toLowerCase()}.exemple@exemple.fr`, adresse: `${3 + k} RUE DES ÉCOLES\n67000 STRASBOURG` }];
+        if (pere) resp.push({ nom: `M. ${pere} ${nom}`, lien: 'Responsable légal', mobile: `+33 7 1${k} 2${j} 3${ofs} 4${k}`, pro: '+33 3 88 00 00 00', adresse: `${3 + k} RUE DES ÉCOLES\n67000 STRASBOURG` });
+        st.admin = { naissance: `${y}-${md}`, groupes: [`${lv}EU-ANGLA`, `${alloc.id}-${j ? 'AL2' : 'ESP2'}`], regime: reg, sortie: so, autres: [], responsables: resp, maj: todayKey() };
+      }); }
     // 👩‍🏫 Professeur·e principal·e + 🗳 délégué·es (2 titulaires, 2 suppléant·es) — pour montrer
     // le soulignement sur le plan et les lignes de la carte de classe.
     cls.profPrincipal = ({ '6A': 'Mme Dupont', '6B': 'M. Bernard', '5A': 'Mme Lefèvre', '5B': 'M. Moreau', '4A': 'Mme Garcia', '3A': 'M. Petit' })[alloc.id] || null;
@@ -61141,6 +61573,42 @@ function _fichePlaceHTML(s, cls) {
     <div class="fiche-click rw-pairs" onclick="_ficheCstrPlan()" title="Paires d'élèves à séparer (Plan, mode Contraintes)">⛓ À séparer de : ${pairs.length ? pairs.join(', ') : '<span class="rw-muted">personne</span>'} <span class="fiche-click-hint">✎</span></div>`;
 }
 var _rwPlaceOpen = false; // bloc Place & matériel déplié (mémoire de session)
+var _rwAdminOpen = false; // bloc Scolarité et responsables déplié (mémoire de session, replié par défaut)
+// Âge en années révolues à une date (défaut : aujourd'hui) ; null si la date est illisible.
+function _stuAge(ymd, ref) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '')), r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ref || todayKey()));
+  if (!m || !r) return null;
+  let a = +r[1] - +m[1];
+  if (r[2] + r[3] < m[2] + m[3]) a--;
+  return a >= 0 && a < 120 ? a : null;
+}
+// 🪪 Scolarité et responsables (stu.admin, importé des fiches élèves de MBN) : bloc REPLIÉ par
+// défaut (les coordonnées des familles ne doivent pas s'afficher d'elles-mêmes, la fiche peut être
+// projetée) et absent en mode confidentiel.
+function _ficheAdminHTML(stu) {
+  const a = stu && stu.admin;
+  if (!a || typeof a !== 'object' || _conf.on) return '';
+  const kv = [];
+  if (a.naissance) { const age = _stuAge(a.naissance); kv.push(['Né·e le', _fmtDateFr(a.naissance) + (age != null ? ` (${age} ans)` : '')]); }
+  if (a.regime) kv.push(['Demi-pension', a.regime]);
+  if (a.sortie) kv.push(['Régime de sortie', a.sortie]);
+  if (Array.isArray(a.groupes) && a.groupes.length) kv.push(['Groupes', a.groupes.join(', ')]);
+  (Array.isArray(a.autres) ? a.autres : []).forEach(o => { if (o && o.k) kv.push([String(o.k), String(o.v || '')]); });
+  const tel = (v, ico, lbl) => v ? `<li>${ico} <span class="rw-admin-l">${lbl}</span> ${String(v).split(' / ').map(t => `<a href="${_escAttr(_fmbnTelHref(t))}">${_esc(_fmbnTelFr(t))}</a>`).join(' · ')}</li>` : '';
+  const resp = (Array.isArray(a.responsables) ? a.responsables : []).filter(c => c && typeof c === 'object').map(c => {
+    const mail = c.email ? String(c.email).trim() : '';
+    return `<div class="rw-admin-c"><b>${_escName(c.nom || '?')}</b>${c.lien ? ` <span class="rw-admin-l">(${_esc(c.lien)})</span>` : ''}<ul>
+      ${tel(c.mobile, '📱', 'mobile')}${tel(c.domicile, '☎', 'domicile')}${tel(c.pro, '💼', 'travail')}${tel(c.tel, '☎', 'téléphone')}
+      ${mail ? `<li>✉ ${/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(mail) ? `<a href="mailto:${_escAttr(mail)}">${_esc(mail)}</a>` : _esc(mail)}</li>` : ''}
+      ${c.adresse ? `<li>🏠 <span class="rw-admin-adr">${_esc(c.adresse)}</span></li>` : ''}</ul></div>`;
+  }).join('');
+  if (!kv.length && !resp) return '';
+  const nR = (a.responsables || []).length;
+  return `<details class="rw-sec rw-admin"${_rwAdminOpen ? ' open' : ''} ontoggle="_rwAdminOpen=this.open"><summary class="rw-h">👪 Scolarité et responsables${nR ? ` <span class="rw-muted" style="font-weight:400">· ${nR} responsable${nR > 1 ? 's' : ''}</span>` : ''}</summary>
+    ${kv.length ? `<table class="rw-kv">${kv.map(([k, v]) => `<tr><th class="rw-kv-k">${_esc(k)}</th><td>${_esc(v)}</td></tr>`).join('')}</table>` : ''}
+    ${resp}
+    <div class="rw-hint">D'après la fiche élève de MBN${a.maj ? ` du ${_esc(_fmtDateFr(a.maj))}` : ''} — à mettre à jour par 👥 Élèves → + Ajouter → 🪪 Fiches élèves MBN.</div></details>`;
+}
 
 // Fiche élève : un mini-plan par salle de la classe (salle affichée d'abord), à droite de
 // l'en-tête — comme la bulle photo. Clic = choisir sa place dans cette salle (_ficheSeatIn).
@@ -61215,6 +61683,9 @@ function renderRemarkWriter(focusText) {
   if (_clsHasMultipleDisciplines(cls)) meta.push('🎓 ' + _esc(_disciplineLabel(did)));
   const dates = [stu.arrivalDate ? `📅 arrivé·e le ${_fmtDateFr(stu.arrivalDate)}` : '', stu.departureDate ? `🚪 départ le ${_fmtDateFr(stu.departureDate)}` : ''].filter(Boolean).join(' · ');
   if (dates) meta.push(edit('es-arrival', dates, "Modifier les dates d'arrivée et de départ"));
+  { const nais = stu.admin && typeof stu.admin === 'object' ? stu.admin.naissance : null;
+    if (nais && !_conf.on) { const age = _stuAge(nais), bday = nais.slice(5) === todayKey().slice(5);
+      meta.push(`<span title="Date de naissance (fiche MBN)">${bday ? '🎉 anniversaire aujourd\'hui · ' : '🎂 '}${_esc(_fmtDateFr(nais))}${age != null ? ` · ${age} ans` : ''}</span>`); } }
   // Transfert en cours d'année : la moyenne peut mêler les notes de deux classes.
   const _prevCls = (Array.isArray(stu.previousClasses) ? stu.previousClasses : []).filter(p => p && p.classId);
   if (_prevCls.length) {
@@ -61367,7 +61838,7 @@ function renderRemarkWriter(focusText) {
       (prevPer ? `<div class="rw-sec"><div class="rw-h">🕓 Remarque ${prevPer}</div><div class="rw-prev">${prevRem ? _escName(prevRem) : '<span style="color:var(--pencil-soft)">(aucune)</span>'}</div></div>` : '')
       + perCodes.map(writeBox).join('')) : '';
 
-  const place = `<details class="rw-sec rw-place"${_rwPlaceOpen ? ' open' : ''} ontoggle="_rwPlaceOpen=this.open"><summary class="rw-h">📍 Place & matériel</summary>${_fichePlaceHTML(stu, cls)}</details>`;
+  const place = `<details class="rw-sec rw-place"${_rwPlaceOpen ? ' open' : ''} ontoggle="_rwPlaceOpen=this.open"><summary class="rw-h">📍 Place & matériel</summary>${_fichePlaceHTML(stu, cls)}</details>` + _ficheAdminHTML(stu);
   const jrnBlock = _rwJournalBlock(cls, sid, periode, from, to, did, perCodes, ico);
 
   const left = evalOn ? `
