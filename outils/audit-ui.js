@@ -47,6 +47,9 @@
 (function () {
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Point d'écoute pour un outil tiers (outils/empreinte-rendu.js) : appelé à CHAQUE état
+// visité, juste avant la mesure. Sans écouteur posé dans window.__auditHook, ne fait rien.
+const H = (kind, name) => { try { if (typeof window.__auditHook === 'function') window.__auditHook(kind, name); } catch (e) {} };
 const closeAll = () => {
   for (let i = 0; i < 6; i++) document.querySelectorAll('.mo.on').forEach(m => { try { closeMod2(m.id); } catch (e) { m.classList.remove('on'); } });
   document.querySelectorAll('.mo.on').forEach(m => m.classList.remove('on'));
@@ -183,7 +186,7 @@ window.__tabsRun = async function () {
   const out = { contrast: {}, unlabeled: [], light: [] };
   for (const t of TABS) {
     try { switchTab(t); } catch (e) { out.contrast[t] = 'ERR ' + e.message; continue; }
-    await sleep(200); closeAll();
+    await sleep(200); closeAll(); H('onglet', t);
     const tab = document.getElementById('tab-' + t);
     const a = __aud(document.body, t); if (a.length) out.contrast[t] = a.slice(0, 6);
     out.unlabeled.push(...__unl(tab, 'tab:' + t));
@@ -198,7 +201,7 @@ window.__staticModalsRun = async function () {
   switchTab('plan'); closeAll();
   const out = { n: 0, contrast: [], unlabeled: [], light: [] };
   for (const m of document.querySelectorAll('.mo')) {
-    out.n++; m.classList.add('on'); await sleep(10);
+    out.n++; m.classList.add('on'); await sleep(10); H('statique', m.id);
     out.contrast.push(...__aud(m, m.id).slice(0, 3));
     out.unlabeled.push(...__unl(m, 'static:' + m.id));
     out.light.push(...__light(m, m.id).slice(0, 3));
@@ -219,7 +222,7 @@ window.__dynRun = async function (only) {
     ['remPresets', () => openReminderPresets()], ['tags', () => openTagsModal()], ['vclass', () => openVirtualClassModal()],
     ['vclassEdit', () => openVirtualClassModal(Object.values(S.classes).find(c => c.virtual)?.id)], ['links', () => openUserLinksModal()],
     ['shuffle', () => openShuffleDialog()], ['rotate', () => openRotateDialog()], ['import', () => openImportStudents()], ['edit', () => openEdit(sid)], ['overview', () => openOverviewModal()],
-    ['attStats', () => openAttStats()], ['hist', () => openHist(sid)], ['seat', () => openSeatPicker(ev, sid)],
+    ['hist', () => openHist(sid)], ['seat', () => openSeatPicker(ev, sid)],
     ['reset', () => openResetModal('year')], ['resetNuke', () => openResetModal('nuke')], ['resetDemo', () => openResetModal('demo')],
     ['aesh', () => openAeshModal(cls)], ['addSalle', () => openAddSalleToClass()], ['newSalle', () => openNewSalleModal()],
     ['autoIpads', () => openAutoIpads()], ['clearIpads', () => openClearIpadsModal()], ['qcmMarkers', () => openQcmMarkersDialog()],
@@ -281,7 +284,7 @@ window.__dynRun = async function (only) {
     if (only && !only.includes(name)) continue;
     closeAll(); let err = null;
     try { await fn(); } catch (e) { err = e.message; }
-    await sleep(220);
+    await sleep(220); H('fenetre', name);
     const on = [...document.querySelectorAll('.mo.on')]; const ids = on.map(m => m.id);
     const issues = []; on.forEach(m => { issues.push(...__aud(m, name)); unlabeled.push(...__unl(m, 'dyn:' + name)); if (document.documentElement.dataset.theme === 'dark') light.push(...__light(m, 'dyn:' + name).slice(0, 3)); });
     const top = [...on].sort((x, y) => (+getComputedStyle(x).zIndex || 0) - (+getComputedStyle(y).zIndex || 0)).pop();
@@ -298,7 +301,7 @@ window.__dynRun = async function (only) {
 // ── Sous-états des onglets ──
 window.__subRun = async function () {
   const out = {}; const unlabeled = []; const light = []; const e0 = (window.__planClasseErrors || []).length;
-  const A = (label, root) => { const r = root || document.querySelector('.tab.on') || document.body; const a = __aud(root || document.body, label); if (a.length) out[label] = a.slice(0, 5); unlabeled.push(...__unl(r, 'sub:' + label)); if (document.documentElement.dataset.theme === 'dark') light.push(...__light(r, 'sub:' + label).slice(0, 3)); };
+  const A = (label, root) => { H('etat', label); const r = root || document.querySelector('.tab.on') || document.body; const a = __aud(root || document.body, label); if (a.length) out[label] = a.slice(0, 5); unlabeled.push(...__unl(r, 'sub:' + label)); if (document.documentElement.dataset.theme === 'dark') light.push(...__light(r, 'sub:' + label).slice(0, 3)); };
   const cur = S.cur;
   switchTab('plan');
   for (const m of ['groupe', 'tag', 'genre', 'none']) { setPlanColorMode(m); await sleep(120); A('plan-color-' + m); }
@@ -397,7 +400,7 @@ window.__subRun = async function () {
         const label = 'tableur' + t + '-' + (lis ? 'pastilles' : 'pleines') + (sob ? '-sobre' : '');
         for (const c of [0, 3, Math.floor(cells.length / 3), Math.floor(cells.length / 2), Math.floor(cells.length * 0.8), cells.length - 1].map(i => cells[i]).filter(Boolean)) {
           try { c.focus && c.focus(); } catch (e2) {}
-          c.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); await sleep(30);
+          c.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); await sleep(30); H('etat', label);
           const a = __aud(mo, label); if (a.length) out[label] = (out[label] || []).concat(a).slice(0, 5);
         }
         const col = mo.querySelector('#meval-tableur-wrap td.meval-active-col:not(.meval-cell-disp)');
@@ -424,6 +427,7 @@ window.__printRun = async function () {
   window.print = () => {
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); void document.body.offsetHeight;
     const roots = AREAS.map(q => document.querySelector(q)).filter(r => r && r.innerHTML.trim());
+    H('impression', current + ' → ' + document.title);
     const issues = []; let nodes = 0; for (const r of roots) { nodes += r.querySelectorAll('*').length; issues.push(...__aud(r, document.title)); }
     (results[document.title] = results[document.title] || []).push({ via: current, nodes, n: issues.length, issues: issues.slice(0, 4) });
     st.remove();

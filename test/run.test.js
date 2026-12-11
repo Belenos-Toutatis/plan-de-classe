@@ -1184,22 +1184,6 @@ test('Bibliothèque : aucun commentaire type ne porte de motif de points', () =>
   assert.equal(avecPoints.length, 0, 'aucun commentaire type ne doit ajuster de points');
 });
 
-test('Bibliothèque : réordonnancement — un pas par appel, bornes inertes', () => {
-  seedTypeD();
-  ev(`S.evalCommentLibrary = { positive: ['a', 'b', 'c'], negative: [] };`);
-  ev(`_comLibMove('positive', 2, -1)`);
-  assert.equal(ev("S.evalCommentLibrary.positive.join('')"), 'acb');
-  ev(`_comLibMove('positive', 0, 1)`);
-  assert.equal(ev("S.evalCommentLibrary.positive.join('')"), 'cab');
-  // Aux extrémités, l'appel ne doit RIEN faire (les boutons sont désactivés, mais la
-  // fonction est publique — un appel hors bornes ne doit pas perdre d'élément).
-  ev(`_comLibMove('positive', 0, -1); _comLibMove('positive', 2, 1)`);
-  assert.equal(ev("S.evalCommentLibrary.positive.join('')"), 'cab');
-  // Liste absente / index inexistant : pas d'exception, pas de mutation
-  ev(`_comLibMove('inconnu', 0, 1); _comLibMove('positive', 9, -1)`);
-  assert.equal(ev("S.evalCommentLibrary.positive.length"), 3);
-});
-
 test('Bibliothèque : déplacement à une position quelconque (chemin du glisser)', () => {
   seedTypeD();
   ev(`S.evalCommentLibrary = { positive: ['a', 'b', 'c', 'd', 'e'], negative: [] };`);
@@ -1269,12 +1253,12 @@ test('Motifs d\'ajustement : réordonnancement, et la constante par défaut rest
         { id: 'p1', op: 'add', v: -2, label: 'un' },
         { id: 'p2', op: 'add', v: -1, label: 'deux' },
         { id: 'p3', op: 'add', v: 1,  label: 'trois' }];`);
-  ev(`_adjLibMove(2, -1)`);
+  ev(`_adjLibMoveTo(2, 1)`);
   assert.equal(ev("S.evalPrefs.adjustPresets.map(p => p.id).join('')"), 'p1p3p2');
   // ⚠️ Sans liste dans S, _adjustPresets() renvoie la CONSTANTE partagée : la déplacer
   // corromprait les défauts pour toute la session (et le bouton « ↺ défauts »).
   const avant = ev("ADJUST_PRESETS_DEFAULT.map(p => p.label).join('|')");
-  ev(`delete S.evalPrefs.adjustPresets; _adjLibMove(0, 1);`);
+  ev(`delete S.evalPrefs.adjustPresets; _adjLibMoveTo(0, 1);`);
   assert.equal(ev("ADJUST_PRESETS_DEFAULT.map(p => p.label).join('|')"), avant,
     'ADJUST_PRESETS_DEFAULT ne doit jamais être muté');
 });
@@ -2317,17 +2301,13 @@ test('délégués : postLoadHook assainit stu.delegue (T|S|null) et cls.profPrin
   assert.equal(get('S.classes.c1.profPrincipal'), null, 'un PP non-string retombe sur null');
 });
 
-test('délégués : helpers de rendu (classe CSS du nom, pastille, ligne de carte triée sans les partis)', () => {
+test('délégués : helpers de rendu (classe CSS du nom, pastille)', () => {
   stateWithDelegues();
   ev('postLoadHook()');
   assert.equal(ev("_delegueNameCls(S.eleves.s1)"), ' dlg-t');
   assert.equal(ev("_delegueNameCls(S.eleves.s3)"), '');
   assert.match(ev("_delegueBadge(S.eleves.s4)"), /dlg-badge dlg-s/);
   assert.equal(ev("_delegueBadge(S.eleves.s3)"), '');
-  const line = ev('_classDeleguesLine(S.classes.c1)');
-  assert.match(line, /Délégué·es : <span class="dlg-t">Bo ARNAUD<\/span> · <span class="dlg-t">Al ZOLA<\/span>/, 'titulaires triés par nom');
-  assert.doesNotMatch(line, /Suppléant/, 'un·e suppléant·e parti·e n\'est plus listé·e');
-  assert.doesNotMatch(line, /CROZ/, 'code inconnu ignoré');
 });
 
 test('délégués : _setDelegue mute, ignore les codes inconnus et est un no-op si inchangé', () => {
@@ -2366,19 +2346,6 @@ test('délégués : postLoadHook assainit stu.delegue (T|S|null) et cls.profPrin
   assert.equal(get('S.eleves.s3.delegue'), null, 'un code inconnu retombe sur null');
   assert.equal(get('S.eleves.s4.delegue'), 'S');
   assert.equal(get('S.classes.c1.profPrincipal'), null, 'un PP non-string retombe sur null');
-});
-
-test('délégués : helpers de rendu (classe CSS du nom, pastille, ligne de carte triée sans les partis)', () => {
-  stateWithDelegues();
-  ev('postLoadHook()');
-  assert.equal(ev("_delegueNameCls(S.eleves.s1)"), ' dlg-t');
-  assert.equal(ev("_delegueNameCls(S.eleves.s3)"), '');
-  assert.match(ev("_delegueBadge(S.eleves.s4)"), /dlg-badge dlg-s/);
-  assert.equal(ev("_delegueBadge(S.eleves.s3)"), '');
-  const line = ev('_classDeleguesLine(S.classes.c1)');
-  assert.match(line, /Délégué·es : <span class="dlg-t">Bo ARNAUD<\/span> · <span class="dlg-t">Al ZOLA<\/span>/, 'titulaires triés par nom');
-  assert.doesNotMatch(line, /Suppléant/, 'un·e suppléant·e parti·e n\'est plus listé·e');
-  assert.doesNotMatch(line, /CROZ/, 'code inconnu ignoré');
 });
 
 test('délégués : _setDelegue mute, ignore les codes inconnus et est un no-op si inchangé', () => {
@@ -2451,7 +2418,6 @@ test('skippedClasses : Type A — la question sautée sort du barème de SA clas
   assert.equal(get(`_computeStudentEvalNote(S.evaluations.e1, 's1')`), 20, 'c1 : noté sur Q1 seule, ramené /20');
   assert.equal(get(`_computeStudentEvalNote(S.evaluations.e1, 's2')`), 10, 'c2 : inchangé');
   assert.equal(get(`_studentHasAnyDataInEval(S.evaluations.e1, 's1')`), true);
-  assert.deepEqual(get(`_evalSkippedSummary(S.evaluations.e1)`), { c1: 1 });
   // Une valeur restée dans une colonne sautée ne compte plus comme « donnée »
   ev(`S.evaluations.e1.notes.s1.values = { q2: 5 }`);
   assert.equal(get(`_studentHasAnyDataInEval(S.evaluations.e1, 's1')`), false);

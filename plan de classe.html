@@ -12154,15 +12154,6 @@ function ipadGetMap(cls, gf) {
   return cls.ipads || (cls.ipads = {});
 }
 function ipadGet(cls, key, gf) { return ipadGetMap(cls, gf)[key] || 0; }
-function ipadSet(cls, key, val, gf) {
-  const map = ipadGetMap(cls, gf);
-  if (val) map[key] = val; else delete map[key];
-}
-function ipadHasGroups(cls) {
-  return Object.keys(cls.ipads_g1 || {}).length > 0
-      || Object.keys(cls.ipads_g2 || {}).length > 0
-      || Object.keys(cls.ipads_g3 || {}).length > 0;
-}
 function ipadModeLabel(gf) { return gf === 1 ? 'G1' : gf === 2 ? 'G2' : gf === 3 ? 'G3' : 'CE'; }
 
 // ─── Tags cumulables (DF, DNL, etc.) ───────────────────────────────────
@@ -12272,11 +12263,6 @@ function setPlaceTag(room, key, tagId) {
   if (!tagId) delete room.posTagId[key];
   else room.posTagId[key] = tagId;
   delete room.groupes[key]; // un tag efface l'éventuel groupe
-}
-function clearPlaceAttr(room, key) {
-  if (!room) return;
-  if (room.groupes) delete room.groupes[key];
-  if (room.posTagId) delete room.posTagId[key];
 }
 
 // ─── Contraintes de placement ────────────────────────────────────────
@@ -12849,9 +12835,6 @@ function _clearMovedHighlight() {
   if (typeof renderStudentView === 'function') renderStudentView();
   toast(`💡 Surlignage effacé (${n} case${n>1?'s':''}) — Ctrl+Z pour annuler.`);
 }
-
-// Wrapper de rétro-compatibilité — anciens call-sites peuvent encore l'appeler.
-function _clearLastResolvedMoves() { _clearMovedHighlight(); }
 
 // Bouton 💡 (clic gauche) : toggle visible/masqué du surlignage pour la classe + salle active.
 function toggleMovedHighlight() {
@@ -14162,7 +14145,6 @@ function _readAndApplyStatusGroup(stu, prefix, group) {
 }
 
 // onChange unifié : si on coche, décoche les autres checkboxes du MÊME groupe (l'autre groupe reste intact).
-function mnStatusChange(cb) { if (cb && cb.checked) _exclusiveStatusCheckboxes('mn', cb.id); }
 function esStatusChange(cb) { if (cb && cb.checked) _exclusiveStatusCheckboxes('es', cb.id); }
 
 // ═══════════════════════════════════════════════════════════
@@ -14247,22 +14229,6 @@ function closeCtxMenu() {
   ctxTarget = null;
 }
 
-// Toggle le sous-menu d'un item (click sur le parent, pour tactile). Sur desktop
-// le sous-menu s'ouvre déjà au hover via CSS, donc ce handler ne fait qu'ajouter
-// le toggle persistant. Au prochain hover ailleurs, l'utilisateur peut fermer en
-// re-cliquant le parent ou en cliquant un item du sous-menu (qui ferme tout via closeCtxMenu).
-function ctxToggleSubmenu(event, el) {
-  // Si le clic vient d'un enfant (item du sous-menu), on ne fait rien — on laisse
-  // l'onclick de l'item s'exécuter (qui ferme le menu via closeCtxMenu).
-  if (event.target.closest('.ctx-submenu')) return;
-  event.stopPropagation();
-  // Ferme les autres sous-menus ouverts (un seul à la fois)
-  document.querySelectorAll('#ctx .ctx-item.has-sub.open').forEach(o => {
-    if (o !== el) o.classList.remove('open');
-  });
-  el.classList.toggle('open');
-}
-
 // Toggle d'un statut depuis la liste élèves :
 // - si déjà actif → retire UNIQUEMENT cette clé (les statuts de l'autre groupe restent intacts)
 // - sinon → active la clé en supprimant les autres du MÊME groupe (l'autre groupe reste intact)
@@ -14296,10 +14262,6 @@ function _specColors(cls) {
 function toggleStuPpre(id)      { _toggleStuStatus(id, 'ppre',       'PPRE',            '🟠'); }
 function toggleStuPap(id)       { _toggleStuStatus(id, 'pap',        'PAP',             '🔷'); }
 function toggleStuGevasco(id)   { _toggleStuStatus(id, 'gevasco',    'GEVAsco/PPS',     '🔵'); }
-function toggleStuUlis(id)      { _toggleStuStatus(id, 'ulis',       'ULIS',            '🟢'); }
-function toggleStuUlisIncl(id)  { _toggleStuStatus(id, 'ulis_incl',  'ULIS inclusion',  '🟣'); }
-function toggleStuUpe2a(id)     { _toggleStuStatus(id, 'upe2a',      'UPE2A',           '🟦'); }
-function toggleStuUpe2aIncl(id) { _toggleStuStatus(id, 'upe2a_incl', 'UPE2A inclusion', '🟥'); }
 function toggleStuPai(id)       { _toggleStuStatus(id, 'pai',        'PAI',             '⚕️'); }
 function toggleStuAgrandissement(id) { _toggleStuStatus(id, 'agrandissement', 'Agrandissement', '📄'); }
 function toggleStuTiersTemps(id)     { _toggleStuStatus(id, 'tiers_temps',    'Tiers-temps',    '⏱'); }
@@ -14393,10 +14355,6 @@ function _ctxToggleStatus(statusKey, label, emoji) {
   save(); renderTeacherGrid(); renderStudents();
   closeCtxMenu(); toast(`${emoji ? emoji + ' ' : ''}${label} ${wasActive ? 'retiré' : 'activé'} : ${s.prenom}${_statusRemovedNote(removed)}`);
 }
-function ctxTogglePpre()      { _ctxToggleStatus('ppre',       'PPRE',            '🟠'); }
-function ctxTogglePap()       { _ctxToggleStatus('pap',        'PAP',             '🔷'); }
-function ctxToggleGEVAsco()   { _ctxToggleStatus('gevasco',    'GEVAsco/PPS',     '🔵'); }
-function ctxTogglePai()       { _ctxToggleStatus('pai',        'PAI',             '⚕️'); }
 
 // ═══ 🗳 Délégué·es de classe ═══
 // stu.delegue : 'T' (titulaire) · 'S' (suppléant·e) · null. Deux rôles seulement (arbitrage
@@ -14415,23 +14373,6 @@ function _delegueBadge(stu) {
   const d = _delegueInfo(stu);
   return d ? `<span class="dlg-badge ${d.cls}" title="🗳 ${d.label} de classe (${d.hint} sur le plan)">🗳 ${d.short}</span>` : '';
 }
-// Ligne « 🗳 Délégué·es : … — Suppléant·es : … » de la carte de classe ('' si personne).
-// Les élèves partis (départ effectif) ne sont plus listés ; noms triés, chacun souligné selon son rôle.
-function _classDeleguesLine(cls) {
-  const by = { T: [], S: [] };
-  for (const sid of cls.eleves || []) {
-    const st = S.eleves[sid];
-    if (st && DELEGUE_ROLES[st.delegue] && _stuActiveOn(st)) by[st.delegue].push(st);
-  }
-  if (!by.T.length && !by.S.length) return '';
-  const fmt = (arr, code) => arr
-    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.prenom.localeCompare(b.prenom, 'fr'))
-    .map(st => `<span class="${DELEGUE_ROLES[code].cls}">${_escName(st.prenom)} ${_escName(st.nom)}</span>`).join(' · ');
-  const parts = [];
-  if (by.T.length) parts.push(`Délégué·e${by.T.length > 1 ? 's' : ''} : ${fmt(by.T, 'T')}`);
-  if (by.S.length) parts.push(`Suppléant·e${by.S.length > 1 ? 's' : ''} : ${fmt(by.S, 'S')}`);
-  return `<div class="cc-meta" style="font-size:.8em;margin-top:2px;opacity:.9">🗳 ${parts.join(' &nbsp;—&nbsp; ')}</div>`;
-}
 // Mutation unique (undo, save, re-render des 3 surfaces : plan, liste, carte).
 function _setDelegue(id, code) {
   const st = S.eleves[id]; if (!st) return;
@@ -14441,11 +14382,6 @@ function _setDelegue(id, code) {
   st.delegue = next;
   save(); renderTeacherGrid(); renderStudents(); renderClasses();
   toast(next ? `🗳 ${st.prenom} ${st.nom} : ${DELEGUE_ROLES[next].label}` : `🗳 ${st.prenom} ${st.nom} : plus de rôle de délégué·e`);
-}
-function ctxSetDelegue(code) {
-  if (!ctxTarget) return;
-  _setDelegue(ctxTarget.sid, code);
-  closeCtxMenu();
 }
 // Groupe G1/G2/G3 d'un élève DANS LA CLASSE AFFICHÉE. Une classe recomposée a ses propres
 // groupes (cls.stuGroups, v2.73.0) : les régler ne touche plus la classe d'origine.
@@ -14486,7 +14422,6 @@ function _setGroupe(sid, g) {
   renderStudents();
   renderTeacherGrid();
 }
-function ctxSetGroupe(g) { if (!ctxTarget) return; const sid = ctxTarget.sid; closeCtxMenu(); _setGroupe(sid, g); }
 function ctxToggleTag(tagId) {
   if (!ctxTarget) return;
   const s = S.eleves[ctxTarget.sid];
@@ -14523,12 +14458,6 @@ function ctxAeshConfig() {
   openAeshModal(cls);
 }
 function ctxOpenEdit() { if (!ctxTarget) return; const sid = ctxTarget.sid; closeCtxMenu(); openEdit(sid); }
-function ctxToggleAgrandissement() { _ctxToggleStatus('agrandissement', 'Agrandissement', '📄'); }
-function ctxToggleTiersTemps()     { _ctxToggleStatus('tiers_temps',    'Tiers-temps',    '⏱'); }
-function ctxToggleUlis()      { _ctxToggleStatus('ulis',       'ULIS',            '🟢'); }
-function ctxToggleUlisIncl()  { _ctxToggleStatus('ulis_incl',  'ULIS inclusion',  '🟣'); }
-function ctxToggleUpe2a()     { _ctxToggleStatus('upe2a',      'UPE2A',           '🟦'); }
-function ctxToggleUpe2aIncl() { _ctxToggleStatus('upe2a_incl', 'UPE2A inclusion', '🟥'); }
 
 function ctxEditNotes() {
   if (!ctxTarget) return;
@@ -14537,9 +14466,6 @@ function ctxEditNotes() {
   closeCtxMenu();
   openStuNotes(sid);
 }
-
-// Ancien bouton « ✓ Enregistrer » : l'enregistrement se fait désormais au fil de la frappe.
-function saveCtxNotes() { _mnFlush(); closeMod2('mnotes'); }
 
 // ═══════════════════════════════════════════════════════════
 // RAPPELS / À VÉRIFIER (par élève)
@@ -15294,7 +15220,6 @@ function _classMsgEditDone(id, ta) {
   if (m && !ta.dataset.cancel && v && v !== m.text) { pushUndo(); m.text = v; save(); _renderClassMsgBanner(); toast('✏️ Message modifié'); }
   renderClassMsgModal();
 }
-function _classMsgCancelEdit() { renderClassMsgModal(); }
 function addClassMsgFromInput() {
   const cls = getCls();
   if (!cls) return;
@@ -15478,16 +15403,6 @@ function moveReminderPresetTo(from, to) {
   pushUndo();
   const [it] = arr.splice(from, 1); arr.splice(to, 0, it);
   save(); renderReminderPresetsModal();
-}
-function moveReminderPreset(idx, delta) {
-  if (!Array.isArray(S.reminderPresets)) return;
-  const arr = S.reminderPresets;
-  const j = idx + delta;
-  if (idx < 0 || idx >= arr.length || j < 0 || j >= arr.length) return;
-  pushUndo();
-  [arr[idx], arr[j]] = [arr[j], arr[idx]];
-  save();
-  renderReminderPresetsModal();
 }
 
 function deleteReminderPreset(idx) {
@@ -15915,9 +15830,6 @@ function _mvcRenderDisciplineChecks(cls) {
   wrap.innerHTML = allDiscs.map(d => _clfPillHTML('mvc-disc-cb', 'data-disc-id', d.id, checked.has(d.id), _esc(d.nom), '',
     `Évaluations et bilans en ${d.nom}` + (d.isPrimary ? ' (principale)' : ''))).join('');
 }
-// Shims rétrocompat
-function _mvcTogglePrim() {}
-function _mvcToggleSec() {}
 
 
 // Garantit l'unicité par suffixage (_2, _3, …) si nécessaire.
@@ -16147,22 +16059,6 @@ function _mvcNormBounds(fromPer, toPer) {
     fromPer: (fromPer && fromPer !== codes[0] && codes.includes(fromPer)) ? fromPer : null,
     toPer:   (toPer && toPer !== codes[codes.length - 1] && codes.includes(toPer)) ? toPer : null,
   };
-}
-// Met à jour l'appartenance per-période d'un élève dans la modale Classe recomposée.
-// `key` = 'fromPer' | 'toPer' ; `value` = code période ou '' (= null = ouvert).
-function mvcSetMembership(sid, key, value) {
-  if (!_mvcMembership[sid]) _mvcMembership[sid] = { fromPer: null, toPer: null };
-  const prev = _mvcMembership[sid][key];
-  _mvcMembership[sid][key] = value || null;
-  const m = _mvcMembership[sid], codes = _periodeOptions().map(p => p.code);
-  if (m.fromPer && m.toPer && codes.indexOf(m.fromPer) > codes.indexOf(m.toPer)) {
-    toast(`⚠️ Plage impossible : le début du ${_mvcPerNoun(m.fromPer)} vient après la fin du ${_mvcPerNoun(m.toPer)}.`, 'warn');
-    m[key] = prev;
-    renderMvcStudents();   // remet le sélecteur sur la valeur conservée
-    return;
-  }
-  // Si tout est null, retire l'entrée pour rester propre
-  if (!_mvcMembership[sid].fromPer && !_mvcMembership[sid].toPer) delete _mvcMembership[sid];
 }
 // « tout ajouter » / « tout retirer » d'une classe d'origine. En ajout, seuls les candidats
 // affichés (filtres, recherche) ; en retrait, tous les membres venus de cette classe.
@@ -16931,24 +16827,6 @@ async function _passiveUpdateCheck() {
   }
 }
 
-function ctxDecOubli() {
-  if (!ctxTarget) return;
-  const s = S.eleves[ctxTarget.sid];
-  if (!s || s.oublis <= 0) return closeCtxMenu();
-  pushUndo(); s.oublis--; _popHist(s, 'oubli'); save();
-  renderTeacherGrid(); renderStudents();
-  closeCtxMenu(); toast(`📦 Matériel oublié corrigé : ${s.prenom} (${s.oublis})`);
-}
-
-function ctxDecNT() {
-  if (!ctxTarget) return;
-  const s = S.eleves[ctxTarget.sid];
-  if (!s || s.non_travail <= 0) return closeCtxMenu();
-  pushUndo(); s.non_travail--; _popHist(s, 'nt'); save();
-  renderTeacherGrid(); renderStudents();
-  closeCtxMenu(); toast(`📝 Travail non fait corrigé : ${s.prenom} (${s.non_travail})`);
-}
-
 function ctxRemove() {
   if (!ctxTarget) return;
   const { cls, key } = ctxTarget;
@@ -17219,23 +17097,6 @@ function _runRandomPlacement(opts, afterUndo, preset) {
 //   - spacing[size] : 'spread' | 'left' | 'right' | 'center' — comment placer K élèves
 //                     dans un groupe partiellement rempli de taille N (K < N)
 let _shuffleOptions = null; // état temporaire pour la modale ouverte
-
-// Recense les tailles de groupes de tables présents dans la salle.
-// Renvoie une Map<size, count>.
-function _getRoomGroupSizes(salle) {
-  const sizes = new Map();
-  if (!salle) return sizes;
-  const tg = _computeTableGroups(salle);
-  const seen = new Set();
-  for (const [, g] of tg.entries()) {
-    const id = `${g.row}:${g.startCol}-${g.endCol}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const size = g.endCol - g.startCol + 1;
-    sizes.set(size, (sizes.get(size) || 0) + 1);
-  }
-  return sizes;
-}
 
 function _defaultShuffleOptions(cls) {
   const salle = S.salles?.[cls.activeRoom];
@@ -17568,30 +17429,6 @@ function _resolveDirectionalStrategy(strategy, group, salle) {
   }
   // 'outside' : opposé
   return onLeftHalfData ? 'right' : 'left';
-}
-
-// Identifie les groupes de tables d'une salle, triés (front-to-back puis left-to-right).
-// Renvoie un tableau de { row, startCol, endCol, size, cells: ['r,c', ...] }.
-// (Utilisé seulement quand la salle n'a pas d'îlots, ou pour les cases hors-îlots.)
-function _computeRoomGroupsSorted(salle, frontFirst) {
-  const out = [];
-  if (!salle) return out;
-  const tg = _computeTableGroups(salle);
-  const seen = new Set();
-  for (const [, g] of tg.entries()) {
-    const id = `${g.row}:${g.startCol}-${g.endCol}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const cells = [];
-    for (let c = g.startCol; c <= g.endCol; c++) cells.push(`${g.row},${c}`);
-    out.push({ row: g.row, startCol: g.startCol, endCol: g.endCol, size: g.endCol - g.startCol + 1, cells });
-  }
-  if (frontFirst !== false) {
-    out.sort((a, b) => a.row - b.row || a.startCol - b.startCol);
-  } else {
-    shuffle(out);
-  }
-  return out;
 }
 
 // Calcule la liste des "blocks" de placement pour une salle :
@@ -18122,27 +17959,6 @@ function _countTagViolations(cls) {
 // Libellés de place (la saisie séquentielle « 📍 Saisir les positions » a été retirée en v2.117.0 :
 // la colonne Position de l'onglet Élèves, son clic droit et le Plan font le même travail)
 // ═══════════════════════════════════════════════════════════
-
-// Convertit un label saisi (ex: "1", "3A", "B2") → clé "r,c"
-function seatLabelToKey(label, cls) {
-  const cols = cls.configuration.cols || 10;
-  const rows = cls.configuration.rows || 4;
-  label = label.trim().toUpperCase();
-  let r, u;
-  if (label.length === 1) {
-    r = 0;
-    u = label;
-  } else if (label.length === 2) {
-    r = SEAT_TENS.indexOf(label[0]);
-    if (r < 1) return null; // '0' = rangée 0, format 1 char uniquement
-    u = label[1];
-  } else return null;
-  const pos = SEAT_UNITS.indexOf(u) + 1;
-  if (pos <= 0 || pos > cols) return null;
-  if (r < 0 || r >= rows) return null;
-  const c = cols - pos;
-  return `${r},${c}`;
-}
 
 // ─── Filtre de groupe (chips) ───
 // Affiche/masque les chips G1, G2 et G3 selon que la classe courante contient ou non
@@ -19933,10 +19749,6 @@ function _ecRenderDisciplineChecks(cls) {
     + `<span class="clf-note" style="margin:0;align-self:center">${link}</span>`;
 }
 
-// Shims (anciens callbacks oninput=… encore présents en HTML)
-function _ecTogglePrim() {}
-function _ecToggleSec() {}
-
 function saveClassEdit() {
   const id  = document.getElementById('ec-id').value;
   const cls = S.classes[id];
@@ -20300,11 +20112,6 @@ function _impNormDate(v) {
   m = t.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/);
   if (m) return ok(m[3], m[2], m[1]) ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
   return null;
-}
-function _impNormTags(v) {
-  return String(v || '').split(/[\s,;\/|+]+/)
-    .map(t => t.replace(/^\[|\]$/g, '').toUpperCase())
-    .filter(t => /^[A-Z0-9]{1,6}$/.test(t));
 }
 // Classe : par identifiant puis par nom, insensible à la casse. Renvoie l'id ou null.
 function _impResolveClass(v) {
@@ -21758,53 +21565,6 @@ function getStudentAttendanceStatsInRange(classId, sid, fromYMD, toYMD) {
     if (r.retards && Object.prototype.hasOwnProperty.call(r.retards, sid)) ret++;
   }
   return { abs, ret };
-}
-
-// Ouvre la modale stats. Si fromMatt=true, prévoit le retour vers matt à la fermeture.
-function openAttStatsFromMatt() { _attSet('view', 'stu'); }
-// La fenêtre de statistiques est devenue la vue « Par élève » des Appels passés (v2.107.0)
-function openAttStats() { openAttendanceModal('stu'); }
-
-function _highlightStatsPeriodBtn(period) {
-  const map = { week: 'msts-pw', month: 'msts-pm' };
-  for (const id of Object.values(map)) {
-    const b = document.getElementById(id);
-    if (!b) continue;
-    if (id === map[period]) {
-      b.style.background = '#2176b8';
-      b.style.color = '#fff';
-      b.style.fontWeight = '600';
-      b.style.borderColor = '#2980b9';
-    } else {
-      b.style.background = '';
-      b.style.color = '';
-      b.style.fontWeight = '';
-      b.style.borderColor = '';
-    }
-  }
-}
-
-function setStatsPeriod(period) {
-  let r;
-  if (period === 'week')      r = _statsWeekRange();
-  else if (period === 'month') r = _statsMonthRange();
-  else return;
-  document.getElementById('msts-from').value = r.from;
-  document.getElementById('msts-to').value   = r.to;
-  _highlightStatsPeriodBtn(period);
-  renderAttStats();
-}
-
-function setStatsTodayEnd() {
-  document.getElementById('msts-to').value = _ymd(new Date());
-  _highlightStatsPeriodBtn(null); // période devient personnalisée
-  renderAttStats();
-}
-
-function resetStatsFilters() {
-  document.getElementById('msts-class').value = getCls()?.id || '';
-  document.getElementById('msts-hidezero').checked = false;
-  setStatsPeriod('week');
 }
 
 function sortAttStats(col) {
@@ -24621,30 +24381,6 @@ function _spkApply(newKey) {
 function _spkPick(key) { _spkApply(key); }
 function _spkUnplace() { _spkApply(null); }
 
-// Décrément des compteurs (avec garde 0)
-function decOubli(id) {
-  const s = S.eleves[id];
-  if (!s || s.oublis <= 0) return;
-  pushUndo();
-  s.oublis--;
-  _popHist(s, 'oubli');
-  save();
-  renderStudents();
-  renderTeacherGrid();
-  toast(`📦 Matériel oublié corrigé : ${s.prenom} (total : ${s.oublis})`);
-}
-function decNT(id) {
-  const s = S.eleves[id];
-  if (!s || s.non_travail <= 0) return;
-  pushUndo();
-  s.non_travail--;
-  _popHist(s, 'nt');
-  save();
-  renderStudents();
-  renderTeacherGrid();
-  toast(`📝 Travail non fait corrigé : ${s.prenom} (total : ${s.non_travail})`);
-}
-
 // ═══════════════════════════════════════════════════════════
 // TEACHER GRID
 // ═══════════════════════════════════════════════════════════
@@ -25870,21 +25606,6 @@ function removeSeat(cls, key) {
   if (s) toast(`${s.prenom} ${s.nom} retiré(e).`);
 }
 
-function unplaceStu(sid) {
-  const cls = getCls();
-  if (!cls) return;
-  const pos = getPos(sid, cls);
-  if (!pos) return;
-  pushUndo();
-  const beforeSeat = _snapSeating(cls);
-  delete cls.seating[pos.k];
-  delete cls.ipads[pos.k]; delete (cls.ipads_g1||{})[pos.k]; delete (cls.ipads_g2||{})[pos.k]; delete (cls.ipads_g3||{})[pos.k];
-  _recordMovesFromDiff(cls, beforeSeat);
-  save();
-  renderStudents();
-  renderTeacherGrid();
-}
-
 // ─── Réinitialisation totale ou partielle ────────────────────────────
 var _rst = { mode: 'year' };
 function openResetModal(mode) {
@@ -26042,7 +25763,6 @@ function _uiPrompt(opts) {
 // s'en va, ce que l'enseignant a paramétré une fois pour toutes reste.
 // ⚠️ Toute nouvelle section de `S` doit être classée dans l'un des deux camps ci-dessous —
 // une section oubliée survit par défaut, ce qui est le mauvais côté pour une donnée d'année.
-function resetEndOfYear() { openResetModal('year'); }
 
 async function _doResetEndOfYear(exportFirst) {
   if (exportFirst) {
@@ -26090,9 +25810,6 @@ async function _doResetEndOfYear(exportFirst) {
   toast('🎓 Année effacée — salles, réglages et personnalisations conservés.');
 }
 
-// Réinitialisation complète : tout efface — ouvre la modale de confirmation
-// (remplace l'ancien prompt() qui pouvait être bloqué par l'anti-popup du navigateur)
-function resetEverything() { openResetModal('nuke'); }
 // Validation en temps réel pendant la saisie de "EFFACER TOUT"
 function _resetNukeValidate() {
   const inp = document.getElementById('mresetnuke-input');
@@ -28073,18 +27790,6 @@ function setActivePool(poolId) {
   toast(`📱 Classe mobile active : ${S.tabletPools[poolId].nom}`);
 }
 
-// Bascule vers la classe mobile suivante dans la liste (cyclique)
-function cycleActivePool() {
-  const cls = getCls();
-  if (!cls) return;
-  const ids = Object.keys(S.tabletPools || {});
-  if (ids.length < 2) return;
-  _ensureActivePool(cls);
-  const i = ids.indexOf(cls.activePool);
-  const next = ids[(i + 1) % ids.length];
-  setActivePool(next);
-}
-
 function openAddSalleToClass() {
   const cls = getCls();
   if (!cls) return toast('⚠️ Sélectionne une classe.', 'warn');
@@ -29104,57 +28809,6 @@ function _toggleNTRaw(salle, key) {
   });
   salle.positions_vides.push(key);
   return unplaced;
-}
-
-function toggleNT(key) {
-  const salle = selectedSalle();
-  if (!salle) return;
-  pushUndo();
-  const unplaced = _toggleNTRaw(salle, key);
-  if (unplaced > 0) toast(`⚠️ ${unplaced} élève(s) retiré(s) de cette position.`);
-  save();
-  renderConfigGrid();
-}
-
-function toggleGrp(key) {
-  const cls = getCls();
-  if (!cls) return;
-  const room = selectedRoomFor(cls);
-  if (!room) return;
-  pushUndo();
-  const cur = (room.groupes || {})[key] || 0;
-  let next = null;
-  if (cur === 0)      next = 1;
-  else if (cur === 1) next = 2;
-  else if (cur === 2) next = 3;
-  // sinon : null (boucle vers "aucun")
-  setPlaceGroup(room, key, next); // efface aussi le tag éventuel (mutuelle exclusion)
-  save();
-  renderConfigGrid();
-}
-
-// Cycle entre les tags définis pour une place : null → tag1 → tag2 → … → null.
-// Utilisé en mode Tags par clic simple (sans sélection multiple).
-function cycleTag(key) {
-  const cls = getCls();
-  if (!cls) return;
-  const room = selectedRoomFor(cls);
-  if (!room) return;
-  const tags = _tagsOrdered();
-  if (!tags.length) {
-    _uiConfirm({ title: '🏷 Aucun tag', okLabel: '＋ Créer un tag', message: 'Aucun tag n\'est défini. Veux-tu en créer un maintenant ?', onOk: openTagsModal });
-    return;
-  }
-  pushUndo();
-  const cur = (room.posTagId || {})[key] || null;
-  const idx = cur ? tags.findIndex(t => t.id === cur) : -1;
-  let nextTag = null;
-  if (idx === -1) nextTag = tags[0].id;            // pas de tag → 1er
-  else if (idx + 1 < tags.length) nextTag = tags[idx+1].id; // suivant
-  // sinon (dernier tag) → null (cycle complet)
-  setPlaceTag(room, key, nextTag); // efface aussi le groupe éventuel (mutuelle exclusion)
-  save();
-  renderConfigGrid();
 }
 
 // Retourne un mapping {"row,col": 1|2} pour le placement aléatoire.
@@ -30434,24 +30088,6 @@ function _parseArucoNumberList(text, max) {
     }
   }
   return [...out].sort((a, b) => a - b);
-}
-
-// Variante qui prend une liste de numéros explicite (réimpression de cartes perdues).
-// Lue depuis le champ #qcm-aruco-lost-nums.
-function printArucoMarkersByList(perPage) {
-  const input = document.getElementById('qcm-aruco-lost-nums');
-  const text = (input?.value || '').trim();
-  if (!text) {
-    toast('Saisis les numéros à réimprimer dans le champ (ex. « 5, 12-15, 23 »).');
-    if (input) input.focus();
-    return;
-  }
-  const nums = _parseArucoNumberList(text, ARUCO_MAX);
-  if (!nums.length) {
-    toast(`Aucun numéro valide dans la saisie (plage acceptée : 1-${ARUCO_MAX}).`);
-    return;
-  }
-  printSalleArucoMarkers(perPage, { customNums: nums });
 }
 
 // Numéros dont la rotation à 180° donne un AUTRE numéro valide : eux seuls ont besoin d'un
@@ -31877,7 +31513,6 @@ function openReunionModal(id) {
   _reuFormRender();
   openMod('mreunion');
 }
-function _reuFormSet(k, v) { _reuForm[k] = v; _reuFormRender(); }
 function _reuFormStep(v) { const n = Math.round(+v); if (n >= 2 && n <= 60) _reuForm.step = n; _reuFormRender(); }
 function _reuFormToggleCls(id) { const s = _reuForm.classIds; s.has(id) ? s.delete(id) : s.add(id); _reuFormRender(); }
 function _reuFormToggleLevel(n) {
@@ -33236,8 +32871,6 @@ function openIpadPrint() {
   _iprintRender();
   openMod('mipad-print');
 }
-// Classes mobiles en pastilles (liste déroulante au-delà du seuil) — rendu par _iprintRender.
-function renderIprintPoolPicker() { _iprintRender(); }
 // Salles de la classe choisie (pastilles ; le <select> caché porte la valeur)
 function refreshIprintSalle() {
   const clsId = document.getElementById('iprint-class').value;
@@ -34867,38 +34500,6 @@ function _serializeSeating(seating) {
   return JSON.stringify(keys.map(k => [k, seating[k]]));
 }
 
-// Retourne le numéro de position d'un élève AU MOMENT d'une évaluation :
-// lit le seatingHash de l'éval (ou son hash par-classe en multi-classes) →
-// snapshot {key:sid} → key 'r,c' de l'élève → numéro QCMcam.
-// La salle de référence pour la numérotation QCMcam = cls.activeRoom (le
-// snapshot ne stocke pas la salle — approximation acceptable : la salle
-// principale d'une classe change rarement). Fallback : position actuelle
-// si pas de hash (legacy, démo). Renvoie '' si l'élève n'était pas placé.
-function _evalSeatLabelAtTime(ev, cls, sid) {
-  if (!ev || !cls || !sid) return '';
-  // 1) Snapshot via hash (multi-classes : seatingHashes[cls.id] prioritaire)
-  const hash = ev.seatingHashes?.[cls.id] || ev.seatingHash || null;
-  const snap = hash ? _getSeatingSnapshot(hash) : null;
-  if (snap) {
-    for (const k in snap) {
-      if (snap[k] === sid) {
-        const [r, c] = k.split(',').map(Number);
-        if (Number.isFinite(r) && Number.isFinite(c)) {
-          const cols = S.salles[cls.activeRoom]?.cols || 0;
-          return _qcmDisplayLabel(cls, r, c, cols);
-        }
-        return '';
-      }
-    }
-    return ''; // l'élève n'était pas placé au moment du devoir
-  }
-  // 2) Fallback : position actuelle
-  const pos = getPos(sid, cls);
-  if (!pos) return '';
-  const cols = S.salles[cls.activeRoom]?.cols || 0;
-  return _qcmDisplayLabel(cls, pos.r, pos.c, cols);
-}
-
 // Enregistre un snapshot de seating dans le pool (s'il n'y est pas déjà) et renvoie son hash.
 // Renvoie null si le seating est vide ou invalide (rien à snapshoter).
 function _registerSeatingSnapshot(seating) {
@@ -35613,55 +35214,6 @@ function deleteAttendance(id, classId) {
   });
 }
 
-// Édition d'un appel : restaure son set d'absents dans le mode appel pour modification
-function editAttendance(id, classId) {
-  const cid = classId || getCls()?.id;
-  if (!cid) return;
-  const r = S.attendance?.[cid]?.[id];
-  if (!r) return;
-  if (_viewingSnapshot) {
-    return toast('⚠️ Quitte la consultation de l\'instantané pour éditer un appel.', 'warn');
-  }
-  // Recharge l'état du record dans le mode appel et bascule sur Plan Prof
-  const _proceed = () => {
-    // Recharge l'état d'absences et de retards du record
-    _absentToday = new Set(r.absents || []);
-    _lateToday = new Map(Object.entries(r.retards || {}));
-    // Recharge AESH absentes du record (Phase 2). On clear UNIQUEMENT les entrées de cette classe
-    // pour ne pas écraser un appel en cours sur une autre classe, puis on remet celles du record.
-    const _prefixE = cid + '|';
-    for (const k of [..._aeshAbsentToday]) if (k.startsWith(_prefixE)) _aeshAbsentToday.delete(k);
-    for (const a of (r.aeshAbsents || [])) {
-      if (a && a.salleId != null && typeof a.idx === 'number') {
-        _aeshAbsentToday.add(_aeshAbsKey(cid, a.salleId, a.idx));
-      }
-    }
-    _absentDate = todayKey();
-    _editingAttendanceId = id;
-    _appelMode = true;
-    const btn = document.getElementById('btn-appel-mode');
-    if (btn) { btn.style.background='#3b82f6'; btn.style.color='#fff'; btn.style.borderColor='#1e40af'; }
-    closeMod2('matt');
-    showTab('plan', [...document.querySelectorAll('.nb')].find(b => b.getAttribute('onclick')?.includes("'plan'")));
-    toast(`✏️ Modification de "${r.label}" — clic = absent/présent.`);
-  };
-
-  // Si la classe du record n'est pas la classe active, basculer (avec confirmation)
-  if (S.cur !== cid) {
-    const targetCls = S.classes[cid];
-    if (!targetCls) return toast('⚠️ Classe introuvable.', 'warn');
-    _uiConfirm({
-      title: '🔁 Changer de classe', okLabel: '🔁 Basculer',
-      message: `Basculer vers la classe "${targetCls.nom}" pour modifier cet appel ?`,
-      // switchClass purge l'état transient de la classe qu'on quitte (mode appel /
-      // post-appel) avant de basculer — évite la fuite d'absents entre classes.
-      onOk: () => { switchClass(cid); _proceed(); },
-    });
-    return;
-  }
-  _proceed();
-}
-
 // ═══════════════════════════════════════════════════════════
 // SNAPSHOTS — sauvegardes nommées et datées (positions ou incidents)
 // ═══════════════════════════════════════════════════════════
@@ -35975,10 +35527,6 @@ function snapshotExitView() {
   toast('Retour à l\'état actuel.');
 }
 
-// Renvoie le sid pour une position dans le snapshot consulté (ou null)
-function snapViewSeating() {
-  return _viewingSnapshot?.type === 'positions' ? (_viewingSnapshot.data.seating || {}) : null;
-}
 // Pour récupérer les infos d'un élève (vivant ou archivé dans le snapshot)
 function snapViewStudent(sid) {
   if (!_viewingSnapshot) return null;
@@ -37333,11 +36881,6 @@ async function _pdfStreamBytes(doc, o, keepDct) {
 }
 
 // ─── Polices : décodage du texte et largeurs ─────────────────────────────────
-function _pdfUtf16(bytes) {
-  let out = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) out += String.fromCharCode((bytes.charCodeAt(i) << 8) | bytes.charCodeAt(i + 1));
-  return out;
-}
 function _pdfParseCMap(txt) {
   const map = new Map();
   const hex = h => parseInt(h, 16);
@@ -37979,7 +37522,6 @@ function openTrombiImport() {
 }
 const _trombiItem = () => _trombi?.items[_trombi.cur] || null;
 function _trombiReleaseAll() { if (_trombi?.items) for (const it of _trombi.items) for (const e of it.entries) if (e.url) URL.revokeObjectURL(e.url); }
-function _trombiRelease() { _trombiReleaseAll(); }
 // Fichiers choisis ou déposés : chaque PDF devient un lot ; les images rejoignent un lot « Images ».
 async function _trombiFiles(fileList) {
   const files = [...(fileList || [])];
@@ -47959,13 +47501,6 @@ function _defaultPercentsForNb(n) {
   return arr;
 }
 
-// Libellé court pour un niveau (utilisé dans la modale Réglages quand on liste
-// les niveaux 1..n). Si l'utilisateur a un label personnalisé, l'afficher.
-function _niveauUiLabel(i, prefs) {
-  const lab = prefs?.niveauLabels?.[i] || String(i + 1);
-  return `Niveau ${lab}`;
-}
-
 // Rendu complet de la modale à partir d'un objet prefs (S.evalPrefs ou défauts)
 function _evalPrefsRenderAll(prefs) {
   const nb = prefs.nbLevels || 4;
@@ -51165,17 +50700,6 @@ function _evalEditCompWeightBlur(idx, cid, inputEl) {
   inputEl.value = _typeDWeight(mn, cid);
 }
 
-// Rend des "chips" compactes des compétences rattachées à une question (code court).
-function _renderCompetenceChips(competenceIds, globalIdx) {
-  if (!competenceIds || competenceIds.length === 0) return '';
-  const chips = competenceIds.map(cid => {
-    const c = S.competences?.[cid];
-    if (!c) return '';
-    return `<span title="${_esc(c.name || '')}" style="display:inline-block;padding:1px 6px;background:var(--paper-warm);border:1px solid var(--rule-line);border-radius:8px;font-family:var(--font-mono);font-size:.78em;color:var(--ink-blue)">${_esc(c.code)}</span>`;
-  }).join(' ');
-  return `<span style="display:inline-flex;gap:3px;flex-wrap:wrap;margin-left:4px">${chips}</span>`;
-}
-
 // ── Type C : éditeur d'exercices ──
 function _evalEditAddExo() {
   const evalId = document.getElementById('meval-edit-id').value;
@@ -51962,31 +51486,6 @@ function _evalEditSave() {
   }
 }
 
-function _evalEditDelete() {
-  const evalId = document.getElementById('meval-edit-id').value;
-  const ev = S.evaluations?.[evalId];
-  if (!ev) return;
-  const nbSaisis = Object.keys(ev.notes || {}).filter(sid => {
-    const vals = ev.notes[sid]?.values || {};
-    return Object.values(vals).some(v => v != null && v !== '');
-  }).length;
-  const msg = nbSaisis > 0
-    ? `Supprimer définitivement l'évaluation "${ev.nomCourt}" ?\n${nbSaisis} saisies seront perdues.\n\n(Annulable via Ctrl+Z dans la session courante.)`
-    : `Supprimer l'évaluation "${ev.nomCourt}" ?\n\n(Annulable via Ctrl+Z dans la session courante.)`;
-  _uiConfirm({
-    title: '🗑 Supprimer l\'évaluation', okLabel: '🗑 Supprimer', okClass: 'btn-d', message: msg,
-    onOk: () => {
-      pushUndo();
-      delete S.evaluations[evalId];
-      save();
-      _evalEditBackup = null;
-      closeMod2('meval-edit');
-      renderEvalNotes();
-      toast('🗑 Évaluation supprimée');
-    },
-  });
-}
-
 // ── Mode tableur — élèves en lignes × mini-notes en colonnes ──
 let _evalTableurDirty = false;
 let _evalTableurSaveTimer = null;
@@ -52012,13 +51511,6 @@ function _evalRowOpen(evalId) {
     return;
   }
   _evalOpenTableur(evalId);
-}
-
-// Ouvre l'export ENT depuis la toolbar du tableur (lit l'evalid de la modale tableur).
-function _evalOpenExportFromTableur() {
-  const id = document.getElementById('meval-tableur-evalid')?.value;
-  if (!id) { toast('⚠ Évaluation introuvable', 'warn'); return; }
-  _evalOpenExportFor(id);
 }
 
 // Ouvre Rendre les notes depuis la toolbar du tableur.
@@ -53539,10 +53031,6 @@ function _rattrapCellHTML(ev, sid, bgRow) {
   return `<td style="padding:3px 6px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow}"><button type="button" class="rattrap-btn${dateIndiv ? ' rattrap-set' : ''}" data-rattrap-sid="${_esc(sid)}" onclick="_evalRattrapOpen(event,'${_esc(sid)}')" title="Date individuelle pour cet élève (rattrapage après absence). Clic = choisir. Vide = date globale de l'éval." style="font-family:var(--font-mono);font-size:.82em;border:1px solid var(--rule-line);background:var(--paper);color:var(--ink-deep);border-radius:3px;padding:2px 6px;cursor:pointer;min-width:96px">${dispLbl}</button></td>`;
 }
 
-// Saisie d'une date individuelle (rattrapage Type C)
-function _evalSetDateIndiv(inputEl) {
-  _evalSetDateIndivVal(inputEl.getAttribute('data-sid'), inputEl.value);
-}
 // Variante par valeur (utilisée par le calendrier custom du rattrapage).
 function _evalSetDateIndivVal(sid, value) {
   const evalId = document.getElementById('meval-tableur-evalid').value;
@@ -54403,7 +53891,6 @@ function _evalOpenCrossTab() {
 
 // Wrappers utilisés depuis la liste Devoirs (sans passer par le tableur).
 // On force l'id dans le hidden input partagé puis on déclenche la modale ciblée.
-function _evalOpenBilanCompsForEval(evalId) { _evalOpenRendu(evalId, 'bilan'); }
 function _evalOpenCrossTabForEval(evalId) { _bilanOpenCrossTab(evalId); }
 
 // ═══════════════ COMPARER CLASSES (Bilan des notes) ═══════════════
@@ -54665,11 +54152,6 @@ function _bilanCrossTabCopy() {
 
 
 
-
-function _evalOpenBilanComps() {
-  const id = document.getElementById('meval-tableur-evalid').value;
-  if (id) _evalOpenRendu(id, 'bilan');
-}
 
 // Bascule le mode de pondération de la note finale pour l'éval courante.
 // Modifie ev.weighting et re-render le bilan + le tableur si ouvert.
@@ -56141,11 +55623,6 @@ function _evalTableurRenderB(ev, cls) {
   wrap.innerHTML = html;
 }
 
-function _evalTableurBSelectPassation(passId) {
-  document.getElementById('meval-tableur').dataset.passId = passId;
-  _evalTableurRender();
-}
-
 // Parse une saisie texte de niveau. Retourne un nombre 1..nbMax, 'A', 0 (= retirer)
 // ou undefined si invalide. Accepte les codes personnalisés via S.evalPrefs (et leurs alias).
 function _parseNiveauInput(raw, nbMax) {
@@ -57205,75 +56682,6 @@ function _evalTableurOpenPassPicker(passId) {
   _evalAddPassation(passId);
 }
 
-// Édition inline de la compétence affectée à une cellule (Type B).
-// Si la nouvelle comp est déjà présente dans la passation : annule (UI déjà filtrée).
-// Si des niveaux sont saisis sur l'ancienne comp : propose transfer/keep/erase.
-function _evalTableurChangeComp(selectEl) {
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  const ev = S.evaluations?.[evalId];
-  if (!ev || ev.type !== 'B') return;
-  const passId = selectEl.getAttribute('data-passid');
-  const oldCid = selectEl.getAttribute('data-cid');
-  const newCid = selectEl.value;
-  const pass = ev.passations?.find(p => p.id === passId);
-  if (!pass || !oldCid || !newCid || oldCid === newCid) return;
-  // Si la nouvelle comp est déjà dans la passation, refuse silencieusement
-  if ((pass.competenceIds || []).includes(newCid)) {
-    selectEl.value = oldCid;
-    toast('⚠ Cette compétence est déjà dans la passation', 'warn');
-    return;
-  }
-  // Détecte si des niveaux sont déjà saisis sur l'ancienne comp
-  const hasData = Object.values(pass.niveaux || {}).some(perStu => perStu && perStu[oldCid] != null);
-  const doSwap = (action) => {
-    pushUndo();
-    // Remplace l'ancienne comp par la nouvelle (préserve l'ordre)
-    pass.competenceIds = (pass.competenceIds || []).map(c => c === oldCid ? newCid : c);
-    if (action === 'transfer') {
-      // Déplace tous les niveaux de oldCid vers newCid (sans écraser si déjà présent)
-      for (const sid in (pass.niveaux || {})) {
-        const perStu = pass.niveaux[sid];
-        if (!perStu) continue;
-        const v = perStu[oldCid];
-        if (v == null) continue;
-        if (perStu[newCid] == null) perStu[newCid] = v;
-        delete perStu[oldCid];
-      }
-    } else if (action === 'erase') {
-      for (const sid in (pass.niveaux || {})) {
-        if (pass.niveaux[sid]) delete pass.niveaux[sid][oldCid];
-      }
-    }
-    // 'keep' : on laisse les niveaux orphelins sur oldCid (le nouveau cid démarre vide)
-    ev.updatedAt = Date.now();
-    save();
-    _evalTableurRender();
-  };
-  if (!hasData) { doSwap('erase'); return; }
-  // Ouvre la modale "Que faire des niveaux saisis ?" (1 retirée + 1 ajoutée → report possible)
-  const oldC = S.competences?.[oldCid], newC = S.competences?.[newCid];
-  _evalCompChangeOpen([oldCid], [newCid], pass.niveaux || {});
-  document.getElementById('meval-comp-change-title').textContent = `⚠ ${oldC?.code || oldCid} remplacée par ${newC?.code || newCid}`;
-  _ccState.action = 'transfer';
-  _ccRenderOpts();
-  // Sauvegarde les handlers originaux pour restauration après le swap
-  const origApply = _evalCompChangeApply;
-  const origCancel = _evalCompChangeCancel;
-  _evalCompChangeApply = function() {
-    const action = _ccState?.action || 'keep';
-    closeMod2('meval-comp-change');
-    _evalCompChangeApply = origApply;
-    _evalCompChangeCancel = origCancel;
-    doSwap(action);
-  };
-  _evalCompChangeCancel = function() {
-    selectEl.value = oldCid;
-    closeMod2('meval-comp-change');
-    _evalCompChangeApply = origApply;
-    _evalCompChangeCancel = origCancel;
-  };
-}
-
 function _tableurEditMn(inputEl) {
   const evalId = document.getElementById('meval-tableur-evalid').value;
   const ev = S.evaluations?.[evalId];
@@ -57790,12 +57198,6 @@ function _tableurPassCompContextMenu(event, passId, cid) {
     }
   }, 120);
 }
-// Ancienne signature (bascule de la classe affichée) — gardée pour les appels restants.
-function _tableurSubSkipToggle(kind, on) {
-  const ev = S.evaluations?.[document.getElementById('meval-tableur-evalid').value];
-  const cls = ev ? _evalTableurActiveCls(ev) : null;
-  if (cls) _tableurSubSkipSet(kind, cls.id, on);
-}
 
 // Chiffres d'une colonne du tableur (question, ou passation en type B) sur la classe
 // affichée : élèves saisis, moyenne, élèves commentés.
@@ -58035,14 +57437,6 @@ function _tableurPassApplyPerGroup(ev, pass) {
     const filled = _evalAutoFillAbsentsForPass(ev, pass, cls.id);
     if (filled > 0) _evalToastAbsentsFilled(filled);
   }
-}
-
-function _tableurPassEdit() {
-  const passId = document.getElementById('meval-pass-new-passid').value;
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  if (!passId || !evalId) return;
-  document.getElementById('meval-edit-id').value = evalId;
-  _evalAddPassation(passId);
 }
 
 function _tableurPassInsert(position) {
@@ -58458,22 +57852,6 @@ function _evalPrimaryAliveClassId(ev) {
   }
   return null;
 }
-// Retrouve le libellé d'un créneau à partir de son id, en cherchant dans la
-// salle active de la classe primaire (suffit pour Type B mono-classe ; pour
-// multi-classes, on retombe sur l'id brut si introuvable).
-function _slotLabelFromId(ev, slotId) {
-  if (!slotId || !ev) return '';
-  for (const cid of _evalClassIds(ev)) {
-    const cls = S.classes?.[cid];
-    const salle = cls ? S.salles?.[cls.activeRoom] : null;
-    if (!salle?.schedule) continue;
-    for (const day of ['mon','tue','wed','thu','fri','sat','sun']) {
-      const slot = (salle.schedule[day] || []).find(s => s.id === slotId);
-      if (slot) return slot.label || slot.id;
-    }
-  }
-  return slotId;
-}
 
 function _evalSeatingHashFor(ev, classId) {
   if (ev?.seatingHashes?.[classId]) return ev.seatingHashes[classId];
@@ -58881,17 +58259,6 @@ function _evalStuClassId(ev, sid) {
     if (S.classes?.[cid]?.eleves?.includes(sid)) return cid;
   }
   return own || null;
-}
-// Nombre de questions/passations sautées par classe : { classId: n } (classes vivantes).
-function _evalSkippedSummary(ev) {
-  const out = {};
-  const subs = ev?.type === 'B' ? (ev.passations || []) : (ev?.miniNotes || []);
-  for (const cid of _evalClassIds(ev)) {
-    if (!S.classes?.[cid]) continue;
-    const n = subs.filter(sub => _subSkippedFor(sub, cid)).length;
-    if (n) out[cid] = n;
-  }
-  return out;
 }
 // Pastille « ⊘ 6B : 2 » (liste Devoirs) ou « ⊘ 2 non faites : Q2, Q3 » (Réglages, sans
 // le nom de la classe qui est déjà sur la ligne). Vide s'il n'y a rien à dire.
@@ -59324,180 +58691,8 @@ function _computeStudentEvalNoteB(ev, sid) {
 // ─── Drag & drop générique pour la Structure (mini-notes, questions, exercices) ───
 let _evalStructDrag = { kind: null, idx: null, exoId: null };
 
-function _evalStructClearDropIndicators() {
-  document.querySelectorAll('[data-structdrag]').forEach(el => {
-    el.style.opacity = '';
-    el.style.borderTop = '';
-    el.style.borderBottom = '';
-    el.style.background = '';
-  });
-}
-
-function _evalStructDragStart(e, kind, idx, exoId) {
-  _evalStructDrag = { kind, idx, exoId: exoId || null };
-  e.dataTransfer.effectAllowed = 'move';
-  e.currentTarget.style.opacity = '0.35';
-  e.currentTarget.style.background = 'var(--paper-warm)';
-  e.stopPropagation();
-}
-function _evalStructDragOver(e) {
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  e.stopPropagation();
-  // Marqueur visuel sur la cible : barre épaisse au-dessus si on glisse vers le haut,
-  // au-dessous si vers le bas, calculée d'après la position Y du curseur dans la cellule.
-  const target = e.currentTarget;
-  if (!target?.hasAttribute('data-structdrag')) return;
-  // Ignore si on survole sa propre carte
-  const src = _evalStructDrag;
-  if (!src.kind) return;
-  // Reset des autres
-  document.querySelectorAll('[data-structdrag]').forEach(el => {
-    if (el !== target) { el.style.borderTop = ''; el.style.borderBottom = ''; }
-  });
-  const rect = target.getBoundingClientRect();
-  const midpoint = rect.top + rect.height / 2;
-  if (e.clientY < midpoint) {
-    target.style.borderTop = '4px solid var(--margin-red)';
-    target.style.borderBottom = '';
-  } else {
-    target.style.borderBottom = '4px solid var(--margin-red)';
-    target.style.borderTop = '';
-  }
-}
-function _evalStructDragLeave(e) {
-  // Quand on quitte la zone, retire le marqueur (sauf si on rentre dans un enfant)
-  const rel = e.relatedTarget;
-  if (rel && e.currentTarget.contains(rel)) return;
-  e.currentTarget.style.borderTop = '';
-  e.currentTarget.style.borderBottom = '';
-}
-function _evalStructDrop(e, kind, idx, exoId) {
-  e.preventDefault();
-  e.stopPropagation();
-  const src = { ..._evalStructDrag };
-  _evalStructDrag = { kind: null, idx: null, exoId: null };
-  // Détecte si on dropait au-dessus ou en-dessous (selon le marqueur visuel courant)
-  const tgt = e.currentTarget;
-  const insertBefore = tgt.style.borderTop && !tgt.style.borderBottom;
-  _evalStructClearDropIndicators();
-  if (!src.kind || src.kind !== kind) return;
-  // Pour les questions : drop accepté uniquement dans le même exo
-  if (kind === 'q' && src.exoId !== exoId) return;
-  if (src.idx === idx) return;
-  const evalId = document.getElementById('meval-edit-id').value;
-  const ev = S.evaluations?.[evalId];
-  if (!ev) return;
-  pushUndo();
-  // Calcule la position cible en tenant compte de insertBefore/insertAfter
-  const targetIdx = insertBefore ? idx : idx + 1;
-  if (kind === 'mn') {
-    const [m] = ev.miniNotes.splice(src.idx, 1);
-    // Si on supprime avant l'index cible, décale d'1
-    const adj = (src.idx < targetIdx) ? targetIdx - 1 : targetIdx;
-    ev.miniNotes.splice(adj, 0, m);
-  } else if (kind === 'exo') {
-    const [x] = ev.exercices.splice(src.idx, 1);
-    const adj = (src.idx < targetIdx) ? targetIdx - 1 : targetIdx;
-    ev.exercices.splice(adj, 0, x);
-  } else if (kind === 'q') {
-    const qs = ev.miniNotes.filter(mn => mn.exerciceId === exoId);
-    const movedQ = qs[src.idx];
-    if (!movedQ) return;
-    const srcGlobal = ev.miniNotes.indexOf(movedQ);
-    ev.miniNotes.splice(srcGlobal, 1);
-    // Recalcule la liste filtrée après suppression
-    const qsAfter = ev.miniNotes.filter(mn => mn.exerciceId === exoId);
-    // Cible dans la liste filtrée
-    const adj = (src.idx < targetIdx) ? targetIdx - 1 : targetIdx;
-    const tgtQ = qsAfter[adj];
-    let insertGlobal;
-    if (tgtQ) insertGlobal = ev.miniNotes.indexOf(tgtQ);
-    else {
-      const lastQ = qsAfter[qsAfter.length - 1];
-      insertGlobal = lastQ ? ev.miniNotes.indexOf(lastQ) + 1 : ev.miniNotes.length;
-    }
-    ev.miniNotes.splice(insertGlobal, 0, movedQ);
-  }
-  ev.updatedAt = Date.now();
-  save();
-  _evalEditRenderMiniNotes();
-  if (document.getElementById('meval-tableur')?.classList.contains('on')) _evalTableurRender();
-}
-
 // ─── Drag & drop pour réordonner les passations dans la modale Structure ───
 let _evalPassDragSrcId = null;
-
-function _evalPassDragStart(e, passId) {
-  _evalPassDragSrcId = passId;
-  e.dataTransfer.effectAllowed = 'move';
-  e.currentTarget.style.opacity = '0.35';
-  e.currentTarget.style.background = 'var(--paper-warm)';
-}
-
-function _evalPassDragOver(e) {
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  const card = e.currentTarget;
-  if (!card.classList.contains('meval-pass-card')) return;
-  // Marqueur épais selon la moitié haute / basse de la carte
-  document.querySelectorAll('.meval-pass-card').forEach(c => {
-    if (c !== card) { c.style.borderTop = ''; c.style.borderBottom = ''; }
-  });
-  const rect = card.getBoundingClientRect();
-  const midY = rect.top + rect.height / 2;
-  if (e.clientY < midY) {
-    card.style.borderTop = '4px solid var(--margin-red)';
-    card.style.borderBottom = '';
-  } else {
-    card.style.borderBottom = '4px solid var(--margin-red)';
-    card.style.borderTop = '';
-  }
-}
-
-function _evalPassDragLeave(e) {
-  const rel = e.relatedTarget;
-  if (rel && e.currentTarget.contains(rel)) return;
-  e.currentTarget.style.borderTop = '';
-  e.currentTarget.style.borderBottom = '';
-}
-
-function _evalPassDrop(e, targetPassId) {
-  e.preventDefault();
-  const srcId = _evalPassDragSrcId;
-  _evalPassDragSrcId = null;
-  const tgt = e.currentTarget;
-  const insertBefore = tgt.style.borderTop && !tgt.style.borderBottom;
-  if (!srcId || srcId === targetPassId) {
-    _evalPassDragEnd(e);
-    return;
-  }
-  const evalId = document.getElementById('meval-edit-id').value;
-  const ev = S.evaluations?.[evalId];
-  if (!ev || ev.type !== 'B' || !Array.isArray(ev.passations)) return;
-  const srcIdx = ev.passations.findIndex(p => p.id === srcId);
-  const tgtIdx = ev.passations.findIndex(p => p.id === targetPassId);
-  if (srcIdx < 0 || tgtIdx < 0) return;
-  pushUndo();
-  const [moved] = ev.passations.splice(srcIdx, 1);
-  const targetPos = insertBefore ? tgtIdx : tgtIdx + 1;
-  const adj = (srcIdx < targetPos) ? targetPos - 1 : targetPos;
-  ev.passations.splice(adj, 0, moved);
-  ev.updatedAt = Date.now();
-  save();
-  if (typeof _evalEditRenderSaisieSection === 'function') _evalEditRenderSaisieSection(ev);
-  if (document.getElementById('meval-tableur')?.classList.contains('on')) _evalTableurRender();
-  _evalPassDragEnd(e);
-}
-
-function _evalPassDragEnd(e) {
-  document.querySelectorAll('.meval-pass-card').forEach(c => {
-    c.style.opacity = '';
-    c.style.borderTop = '';
-    c.style.borderBottom = '';
-    c.style.background = '';
-  });
-}
 
 // Nouveau ou édition d'une passation : ouvre la modale
 function _evalAddPassation(passId) {
@@ -60205,8 +59400,6 @@ function _evalPassSaisieNextEmpty() {
 // ═══════════════ (Mode TP rapide retiré — remplacé par "Plan classe overlay" dans le tableur Type B) ═══════════════
 // Stubs vides pour ne pas casser les appels résiduels éventuels.
 let _tpSession = null;
-function _tpRenderPills() { return ''; }
-function _updateTpBanner() { const b = document.getElementById('tp-banner'); if (b) b.remove(); }
 
 // ═══════════════ ONGLET BILAN (phase 12) ═══════════════
 // Synthèse semestrielle/trimestrielle : moyenne /20 pondérée par coefficients
@@ -61567,48 +60760,6 @@ function _bilanUpdateEvalCoef(input) {
   _bilanCoefSaveTimer = setTimeout(() => { save(); renderBilanTab(); }, 600);
 }
 
-function _bilanBuildRows() {
-  const cls = getCls();
-  if (!cls) return { rows: [], evs: [] };
-  const sel = document.getElementById('bilan-period-filter');
-  const periode = sel?.value || '';
-  const evs = Object.values(S.evaluations || {})
-    .filter(e => _evalIncludesClass(e, cls.id))
-    .filter(e => !periode || e.periode === periode)
-    .filter(e => e.countsForMean !== false)
-    .sort((a, b) => (_evalDateFor(a, cls.id) || '').localeCompare(_evalDateFor(b, cls.id) || ''));
-  // Même filtre que le rendu visuel : période spécifique = présent pour ≥ 1 éval
-  // comptée ; « Toutes » = critère large (fin d'année OU trace).
-  const _refDate = _periodEndDate(periode || '');
-  const sids = cls.eleves.slice()
-    .filter(sid => {
-      const stu = S.eleves[sid];
-      if (!stu) return false;
-      if (!_stuActiveInClassForPeriod(cls, sid, periode)) return false;
-      if (periode) {
-        return _stuPresentForAnyEvalInPeriod(stu, cls.id, periode)
-            || _stuHasOrphanDataInPeriod(sid, cls.id, periode);
-      }
-      return _stuActiveOn(stu, _refDate) || _stuHasAnyNoteInPeriod(sid, cls.id, '');
-    })
-    .sort((a, b) => {
-      const sa = S.eleves[a], sb = S.eleves[b];
-      return ((sa?.nom || '').toLowerCase() + '|' + (sa?.prenom || '').toLowerCase())
-        .localeCompare((sb?.nom || '').toLowerCase() + '|' + (sb?.prenom || '').toLowerCase(), 'fr');
-    });
-  // Granulométrie d'éval appliquée — alignée avec l'affichage du Bilan.
-  const noteSur20 = (ev, sid) => _evalNoteSur20Rounded(ev, sid);
-  const rows = sids.map(sid => {
-    const stu = S.eleves[sid];
-    if (!stu) return null;
-    const moy = _computeStudentMeanForPeriod(cls.id, sid, periode);
-    const notes = evs.map(ev => noteSur20(ev, sid));
-    const remarque = _getBulletinRemarque(cls.id, sid, periode);
-    return { name: `${(stu.nom || '').toUpperCase()} ${stu.prenom || ''}`.trim(), moy, notes, remarque };
-  }).filter(Boolean);
-  return { rows, evs };
-}
-
 // Handlers du sélecteur de tri du Bilan des notes
 function _bilanSetSortMode(mode) {
   try { localStorage.setItem('planClasse_bilanSortMode', mode); } catch (e) {}
@@ -61846,11 +60997,6 @@ function _bilanExportPreview() {
 function _bilanExportToggleOne(i, on) {
   _bilanExportState.checked[i] = !!on;
   _bilanExportPreview();
-}
-
-function _bilanExportToggleAll(on) {
-  _bilanExportState.checked = _bilanExportState.checked.map(() => !!on);
-  _bilanExportRenderList();
 }
 
 function _bilanExportConfirm(mode) {
@@ -63557,16 +62703,6 @@ function _syncBilanPeriode(sourceId) {
   }
 }
 
-// À l'ouverture d'un onglet bilan, restaure la période depuis localStorage si présente
-function _restoreBilanPeriode(selectId) {
-  let saved = '';
-  try { saved = localStorage.getItem('planClasse_bilanPeriode') || ''; } catch (e) {}
-  const sel = document.getElementById(selectId);
-  if (sel && saved !== null && [...sel.options].some(o => o.value === saved)) {
-    sel.value = saved;
-  }
-}
-
 // Mode d'affichage du tab-comp : 'code' (1 col par compétence) ou 'domain' (1 col par domaine du socle).
 function _compBilanGetDisplayMode() {
   try { return localStorage.getItem('planClasse_compBilanDisplay') || 'code'; } catch (e) { return 'code'; }
@@ -64279,11 +63415,6 @@ function _bilanNotesExportEnt() {
 
 // État local de l'export : choix des colonnes visibles
 let _evalExportColsState = { note: true, comps: true, remarque: true };
-
-function _evalExportOpen() {
-  const id = document.getElementById('meval-edit-id').value;
-  if (id) _evalOpenRendu(id, 'ent');
-}
 
 // Retourne la liste des compétences évaluées dans l'éval (tous types) ordonnée par code.
 // ⚠️ Jumeau historique de _evalListEvaluatedCompetences : les deux avaient divergé (celui-ci
@@ -66731,14 +65862,6 @@ function _adjLibMoveTo(from, to) {
   _adjLibRender();
 }
 
-function _adjLibMove(idx, delta) {
-  const list = S.evalPrefs?.adjustPresets;
-  if (!Array.isArray(list)) return;
-  const to = idx + delta;
-  if (to < 0 || to >= list.length || !list[idx]) return;   // bornes : aucun effet
-  _adjLibMoveTo(idx, to);
-}
-
 function _adjLibAdd() {
   const op = document.getElementById('madjlib-op').value;
   const v = parseFloat(document.getElementById('madjlib-val').value);
@@ -66820,15 +65943,6 @@ function openCommentLibrary(from) {
 // portée par la balise elle-même. aria-hidden : le geste équivalent existe en boutons.
 function _sortHandleHTML(fg) {
   return `<span class="sort-handle" title="Glisser pour déplacer" aria-hidden="true" style="color:${fg}">⠿</span>`;
-}
-
-// Boutons ↑ / ↓. Même convention que la modale 🔗 Liens : un pas par clic, extrémités
-// désactivées. `fg` est passé par l'appelant : la bibliothèque le laisse suivre l'encre de
-// sa ligne (`currentColor`, elle-même déclinée par thème), les motifs posent `var(--pencil)`.
-function _reorderBtnsHTML(onUp, onDown, isFirst, isLast, fg) {
-  const btn = (call, dis, glyph, label) =>
-    `<button ${dis ? 'disabled' : `onclick="${_escAttr(call)}"`} title="${label}" aria-label="${label}" style="background:transparent;border:none;color:${fg};cursor:${dis ? 'default' : 'pointer'};opacity:${dis ? '.2' : '.9'};padding:1px 3px;font-size:1em;line-height:1">${glyph}</button>`;
-  return btn(onUp, isFirst, '↑', 'Monter') + btn(onDown, isLast, '↓', 'Descendre');
 }
 
 // Glisser-déposer de réordonnancement, en Pointer Events — souris, doigt et stylet par le
@@ -66979,14 +66093,6 @@ function _comLibMoveTo(kind, from, to) {
   list.splice(to, 0, item);
   save();
   _comLibRender();
-}
-
-function _comLibMove(kind, idx, delta) {
-  const list = S.evalCommentLibrary?.[kind];
-  if (!Array.isArray(list)) return;
-  const to = idx + delta;
-  if (to < 0 || to >= list.length || !list[idx]) return;   // bornes : aucun effet, pas même un re-render
-  _comLibMoveTo(kind, idx, to);
 }
 
 function _comLibAdd(kind) {
