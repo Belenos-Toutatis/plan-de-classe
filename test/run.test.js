@@ -945,25 +945,65 @@ test('Copie annulée : les exports d\'un devoir (MBN, ENT) sortent aussi le mini
 });
 
 test('Copie annulée : toute fonction de niveau par éval applique le drapeau', () => {
-  // Garde-fou. Le drapeau est appliqué en TROIS endroits, et nulle part ailleurs :
+  // Garde-fou. Le drapeau est appliqué en DEUX endroits, et nulle part ailleurs :
   //   · _evalCompLevelRaw — types A, B, C ; source unique de _evalCompetenceLevel, de
-  //     _evalStudentCompetenceLevel et des branches B / D de _evalStudentLevelForComp ;
-  //   · _evalStudentLevelForComp — sa règle propre au type C (rapport de points) ;
+  //     _evalStudentCompetenceLevel et de _evalStudentLevelForComp (C : par _evalCompetenceLevel) ;
   //   · _typeDCompLevel — type D.
   // (Jusqu'en 2.179.0, quatre fonctions recopiées devaient chacune y penser : la quatrième,
-  // celle des exports, l'avait oublié.)
+  // celle des exports, l'avait oublié ; et le type C de l'affichage avait encore sa règle à lui.)
   const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
   const bodyOf = fn => {
     const i = html.indexOf('function ' + fn + '(');
     assert.ok(i >= 0, fn + ' introuvable');
     return html.slice(i, html.indexOf('\n}\n', i));
   };
-  for (const fn of ['_evalCompLevelRaw', '_evalStudentLevelForComp', '_typeDCompLevel']) {
+  for (const fn of ['_evalCompLevelRaw', '_typeDCompLevel']) {
     assert.ok(bodyOf(fn).includes('_evalCompsVoided('), fn + ' n\'applique pas la copie annulée');
   }
+  // L'affichage n'a plus de règle à lui : aucun calcul de points, aucun seuil dans son corps.
+  assert.ok(!/ratio|maxPts|_evalCompsVoided\(/.test(bodyOf('_evalStudentLevelForComp')), '_evalStudentLevelForComp recalcule un niveau à sa façon');
   for (const fn of ['_evalCompetenceLevel', '_evalStudentCompetenceLevel', '_evalStudentLevelForComp']) {
     assert.ok(bodyOf(fn).includes('_evalCompLevelRaw('), fn + ' ne passe plus par la source unique');
   }
+});
+
+test('Type C : la pastille du tableur donne le niveau du bilan, réglage des seuils compris', () => {
+  // Jusqu'en 2.179.0 l'affichage (_evalStudentLevelForComp : tableur C, détail de la note,
+  // 📊 Résultats du devoir) avait sa règle à lui pour le type C : total des points de la
+  // compétence, seuils fixes 25 / 50 / 75 %, quatre niveaux. Elle ignorait le réglage
+  // « Conversion note → niveau » — une pastille sur trois de la démo affichait un niveau de plus
+  // que celui du bilan et de MBN.
+  seedTypeD();
+  ev(`S.evaluations.evc = { id:'evc', type:'C', nomCourt:'C1', periode:'S1', classIds:['c1'], noteMax:20, coef:1,
+      exercices:[{id:'x1',label:'Ex1'}],
+      miniNotes:[{id:'m1',label:'Q1',exerciceId:'x1',max:4,competenceIds:['cmp_rai']},
+                 {id:'m2',label:'Q2',exerciceId:'x1',max:4,competenceIds:['cmp_rai']}],
+      notes:{ s1:{ values:{ m1:3.1 } } } }`);
+  const trois = () => ['_evalStudentLevelForComp', '_evalCompetenceLevel', '_evalStudentCompetenceLevel']
+    .map(fn => Math.round(ev(`${fn}(S.evaluations.evc, 's1', 'cmp_rai')`)));
+  // 3,1 / 4 = 78 % — « au milieu entre les points par niveau » (5, 8, 15, 20) : seuil du 4 à 87,5 %
+  ev(`S.evalPrefs.thresholdMode = 'midpoint'`);
+  assert.deepEqual(trois(), [3, 3, 3], 'écran, bilan et export : le même niveau (les seuils fixes donnaient 4 à l\'écran)');
+  // « Par pourcentage du barème » : le réglage est suivi
+  ev(`S.evalPrefs.thresholdMode = 'percent'; S.evalPrefs.thresholdPercents = [40, 60, 70]`);
+  assert.deepEqual(trois(), [4, 4, 4]);
+  ev(`S.evalPrefs.thresholdPercents = [40, 60, 85]`);
+  assert.deepEqual(trois(), [3, 3, 3]);
+  // Deux questions : moyenne des niveaux de question (4/4 → 4, 1,2/4 = 30 % → 1 : 2,5 → 3),
+  // et non le niveau du total des points (5,2/8 = 65 % → 3 ici aussi, mais par accident).
+  ev(`S.evaluations.evc.notes.s1.values = { m1: 4, m2: 1.2 }`);
+  assert.deepEqual(trois(), [3, 3, 3]);
+  // Question retirée à l'élève (aménagement) : elle ne compte pas — le total des points la comptait
+  ev(`S.evaluations.evc.notes.s1.values = { m1: 4, m2: 0 }; S.evaluations.evc.notes.s1.excluded = ['m2']`);
+  assert.deepEqual(trois(), [4, 4, 4], 'les seuils fixes sur le total donnaient 3 (4 / 8 = 50 %)');
+  // Cinq niveaux : le cinquième est atteignable à l'écran (l'ancienne règle plafonnait à 4)
+  ev(`delete S.evaluations.evc.notes.s1.excluded; S.evaluations.evc.notes.s1.values = { m1: 4, m2: 4 };
+      S.evalPrefs.nbLevels = 5; S.evalPrefs.thresholdPercents = [20, 40, 60, 80]; S.evalPrefs.maitrisePoints = [4, 8, 12, 16, 20];
+      S.evalPrefs.maitriseColors = ['#dc2626', '#f59e0b', '#eab308', '#16a34a', '#2563eb']`);
+  assert.deepEqual(trois(), [5, 5, 5]);
+  // Rien de saisi, ou seulement des absences : pas de niveau
+  ev(`S.evaluations.evc.notes.s1.values = { m1: 'A' }`);
+  assert.equal(ev(`_evalStudentLevelForComp(S.evaluations.evc, 's1', 'cmp_rai')`), null);
 });
 
 test('Copie annulée : types A, B, C et D, par les quatre fonctions de niveau', () => {
@@ -4706,12 +4746,19 @@ function salleState() {
     snapshots: { n1: { id: 'n1', type: 'positions', classId: 'A', salleId: 's1',
       data: { seating: { '0,0': 'e1', '2,0': 'e2' }, aeshCount: 1, aeshSeating: { 0: '1,0' }, aeshLinks: {} } } },
     movedHighlights: { A: { s1: { keys: ['0,0', '1,2'], ts: 1 } } },
+    // Plans figés : un appel et un devoir pris dans la salle (photos rangées par empreinte)
+    attendance: { A: { r1: { id: 'r1', date: '2020-01-06', absents: [], retards: {}, seatingHash: 'aaaaaaaa',
+      aeshSalleIdSnap: 's1', aeshSeatingSnap: { 0: '1,0', 1: '2,2' } } } },
+    evaluations: { ev1: { id: 'ev1', type: 'A', classId: 'A', classIds: ['A'], date: '2020-01-06', miniNotes: [], notes: {},
+      seatingHashes: { A: 'bbbbbbbb' }, seatingHash: 'bbbbbbbb', seatingRoomIds: { A: 's1' } } },
+    seatingSnapshots: { aaaaaaaa: { '0,0': 'e1', '1,2': 'e2' }, bbbbbbbb: { '0,0': 'e2', '2,0': 'e1' } },
   };
 }
 // Toutes les chaînes « r,c » (clés ET valeurs) de ce qui dépend de la salle s1.
 function placeKeys() {
   const roots = get(`[S.salles.s1, Object.values(S.classes).map(c => c.rooms && c.rooms.s1), ` +
-    `Object.values(S.snapshots || {}).filter(n => n && n.salleId === 's1'), Object.values(S.movedHighlights || {}).map(b => b && b.s1)]`);
+    `Object.values(S.snapshots || {}).filter(n => n && n.salleId === 's1'), Object.values(S.movedHighlights || {}).map(b => b && b.s1), ` +
+    `S.seatingSnapshots, Object.values(S.attendance || {}).map(recs => Object.values(recs).map(r => r.aeshSeatingSnap))]`);
   const out = [];
   (function walk(v) {
     if (typeof v === 'string') { if (/^\d+,\d+$/.test(v)) out.push(v); return; }
@@ -4777,6 +4824,149 @@ test('Redimensionner une salle : balayage — après +1 colonne, plus aucune pla
   setState(salleState());
   ev(`S.classes.A.rooms.s1.structureOubliee = { '1,0': 1 }; S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
   assert.deepEqual(placeKeys().filter(k => k.endsWith(',0')), ['1,0'], 'le balayage ne voit plus un oubli : il ne prouve plus rien');
+});
+
+test('Redimensionner une salle : les plans figés des appels et des devoirs suivent, les autres salles ne bougent pas', () => {
+  setState(salleState());
+  // Un appel pris dans une AUTRE salle, deux appels sans salle retenue (classe dont la salle
+  // active est s1, puis s2), et un plan partagé par empreinte entre un appel de s1 et un de s2.
+  ev(`S.salles.s2 = { nom: 'T', rows: 3, cols: 3, positions_vides: [] };
+      S.classes.B = { id: 'B', nom: 'B', eleves: [], activeRoom: 's2', rooms: { s1: { seating: {} }, s2: { seating: {} } } };
+      S.attendance.A.r2 = { id: 'r2', date: '2020-01-07', seatingHash: 'cccccccc', aeshSalleIdSnap: 's2', aeshSeatingSnap: { 0: '1,0' } };
+      S.attendance.A.r3 = { id: 'r3', date: '2020-01-08', seatingHash: 'aaaaaaaa', aeshSalleIdSnap: 's2' };
+      S.attendance.A.r4 = { id: 'r4', date: '2019-01-08', seatingHash: 'dddddddd' };
+      S.attendance.B = { r5: { id: 'r5', date: '2019-01-08', seatingHash: 'eeeeeeee' } };
+      S.seatingSnapshots.cccccccc = { '0,0': 'e1' }; S.seatingSnapshots.dddddddd = { '2,0': 'e2' }; S.seatingSnapshots.eeeeeeee = { '0,0': 'x' };
+      S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+  const plan = h => get(`_getSeatingSnapshot(${JSON.stringify(h)})`);
+  const att = get(`S.attendance`), evl = get(`S.evaluations.ev1`);
+  assert.deepEqual(plan(att.A.r1.seatingHash), { '0,1': 'e1', '1,3': 'e2' }, "le plan de l'appel suit la salle");
+  assert.deepEqual(att.A.r1.aeshSeatingSnap, { 0: '1,1', 1: '2,3' }, "les AESH de l'appel suivent");
+  assert.deepEqual(plan(evl.seatingHashes.A), { '0,1': 'e2', '2,1': 'e1' }, 'le plan du devoir suit');
+  assert.equal(evl.seatingHash, evl.seatingHashes.A, "l'ancien champ à une classe, posé en double, suit aussi");
+  assert.deepEqual(plan(att.A.r4.seatingHash), { '2,1': 'e2' }, "appel sans salle retenue : celle de la classe (salle active), où il est redessiné");
+  assert.equal(get(`S.seatingSnapshots[${JSON.stringify(att.A.r1.seatingHash)}] !== undefined && _hashString(_serializeSeating(S.seatingSnapshots[${JSON.stringify(att.A.r1.seatingHash)}]))`),
+    att.A.r1.seatingHash, 'le plan décalé est rangé sous sa propre empreinte');
+  // Autre salle : rien ne bouge, y compris quand le plan est partagé avec un appel de s1
+  assert.equal(att.A.r2.seatingHash, 'cccccccc');
+  assert.deepEqual(att.A.r2.aeshSeatingSnap, { 0: '1,0' });
+  assert.equal(att.A.r3.seatingHash, 'aaaaaaaa');
+  assert.deepEqual(plan('aaaaaaaa'), { '0,0': 'e1', '1,2': 'e2' }, "le plan d'origine reste pour l'appel de l'autre salle");
+  assert.deepEqual(plan('cccccccc'), { '0,0': 'e1' });
+  // Appel sans salle retenue d'une classe dont la salle active est une autre : pas touché
+  assert.equal(att.B.r5.seatingHash, 'eeeeeeee');
+  assert.deepEqual(plan('eeeeeeee'), { '0,0': 'x' });
+  // Les anciennes photos qui ne servent plus quittent le pool
+  assert.equal(plan('bbbbbbbb'), null);
+  assert.equal(plan('dddddddd'), null);
+
+  // Colonne retirée : ses occupants quittent aussi la photo ; s'il ne reste personne, plus de photo
+  setState(salleState());
+  ev(`S.seatingSnapshots.bbbbbbbb = { '0,0': 'e2' }; S.salles.s1.cols = 2; _shiftSalleColumns('s1', -1, 2);`);
+  assert.deepEqual(get(`_getSeatingSnapshot(S.attendance.A.r1.seatingHash)`), { '1,1': 'e2' });
+  assert.deepEqual(get(`S.attendance.A.r1.aeshSeatingSnap`), { 1: '2,1' });
+  assert.deepEqual(get(`S.evaluations.ev1.seatingHashes`), {}, 'devoir dont tous les élèves étaient dans la colonne retirée');
+  assert.equal(get(`S.evaluations.ev1.seatingHash`), null, "et l'ancien champ ne garde pas le plan d'avant");
+  assert.deepEqual(get(`Object.keys(S.seatingSnapshots)`), [get(`S.attendance.A.r1.seatingHash`)]);
+  // Rangée retirée
+  setState(salleState());
+  // (empreinte réelle pour l'appel : dans les vraies données, la clé EST l'empreinte du contenu)
+  const vraie = ev(`S.attendance.A.r1.seatingHash = _registerSeatingSnapshot({ '0,0': 'e1', '1,2': 'e2' })`);
+  ev(`S.salles.s1.rows = 2; _truncateSalleRows('s1', 2);`);
+  assert.deepEqual(get(`_getSeatingSnapshot(S.evaluations.ev1.seatingHashes.A)`), { '0,0': 'e2' });
+  assert.deepEqual(get(`S.attendance.A.r1.aeshSeatingSnap`), { 0: '1,0' });
+  assert.equal(get(`S.attendance.A.r1.seatingHash`), vraie, "plan sans élève dans la rangée retirée : inchangé, même empreinte");
+  assert.deepEqual(get(`_getSeatingSnapshot(S.attendance.A.r1.seatingHash)`), { '0,0': 'e1', '1,2': 'e2' });
+});
+
+test("Redimensionner une salle : l'ordre de ramassage d'un devoir PASSÉ et celui du jour restent les mêmes", () => {
+  // Régression évitée de justesse : en décalant les ordres de ramassage avec la salle (2.180.0)
+  // sans décaler les plans figés, le plan du jour était réparé (3 élèves sur 30 au bon rang
+  // jusque-là) mais les devoirs passés déréglés (0 sur 30). Les deux doivent tenir ensemble.
+  const depart = () => {
+    setState(salleState());
+    // ev1 : un autre jour que l'appel → lit son propre plan figé ; ev2 : le jour de l'appel → lit
+    // la photo de l'appel. Deux plans choisis pour qu'un décalage oublié change l'ordre.
+    ev(`S.evaluations.ev1.date = '2020-01-09';
+        S.evaluations.ev2 = { id: 'ev2', type: 'A', classId: 'A', classIds: ['A'], date: '2020-01-06', miniNotes: [], notes: {} };
+        S.seatingSnapshots.aaaaaaaa = { '0,0': 'e2', '0,1': 'e1' };`);
+  };
+  const ordres = () => get(`({ propre: _sidsOrderedByPattern(S.classes.A, 'p', _evalPatternSeatingFor(S.evaluations.ev1, 'A')),
+    appel: _sidsOrderedByPattern(S.classes.A, 'p', _evalPatternSeatingFor(S.evaluations.ev2, 'A')),
+    jour: _sidsOrderedByPattern(S.classes.A, 'p') })`);
+  depart();
+  assert.ok(get(`_evalPatternSeatingFor(S.evaluations.ev1, 'A') && _evalPatternSeatingFor(S.evaluations.ev2, 'A')`), 'les deux devoirs passés doivent lire un plan figé');
+  const avant = ordres();
+  assert.deepEqual(avant, { propre: ['e2', 'e1'], appel: ['e2', 'e1'], jour: ['e1', 'e2'] });
+  ev(`S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+  assert.deepEqual(ordres(), avant, '+1 colonne');
+  ev(`S.salles.s1.cols = 5; _shiftSalleColumns('s1', 1, 5); S.salles.s1.cols = 3; _shiftSalleColumns('s1', -2, 3);`);
+  assert.deepEqual(ordres(), avant, 'encore +1, puis −2 colonnes');
+  // Méta-test : si les plans figés ne suivaient plus, ce test DOIT le voir.
+  depart();
+  const vraie = ev(`_forEachFrozenSeating`);
+  try {
+    ev(`_forEachFrozenSeating = function () {}; S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+    const sans = ordres();
+    assert.deepEqual(sans.jour, avant.jour);
+    assert.notDeepEqual(sans.propre, avant.propre, "le test ne voit plus un plan de devoir resté sur place : il ne prouve plus rien");
+    assert.notDeepEqual(sans.appel, avant.appel, "le test ne voit plus un plan d'appel resté sur place : il ne prouve plus rien");
+  } finally { app.__f = vraie; ev(`_forEachFrozenSeating = globalThis.__f`); }
+});
+
+test("Dernier fichier : seule l'étiquette est gardée, l'ancienne copie des données est retirée une fois", async () => {
+  // Jusqu'en 2.179.0, chaque export, import ou restauration rangeait une copie intégrale de S
+  // dans IndexedDB, pour un bouton « Recharger le dernier fichier » qui n'existe plus.
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
+  assert.ok(!/saveLastFile|loadLastFile|_idbPut\(/.test(html), 'la copie intégrale du dernier fichier est de retour');
+  ev(`globalThis.__vraies = [idbLoadHandleKey, _idbDelete, toast];
+      globalThis.__idb = {}; globalThis.__lus = 0; globalThis.__retraits = 0; globalThis.__toasts = [];
+      idbLoadHandleKey = async k => { globalThis.__lus++; return globalThis.__idb[k] || null; };
+      _idbDelete = async k => { globalThis.__retraits++; delete globalThis.__idb[k]; return true; };
+      toast = m => { globalThis.__toasts.push(m); }; 0`);
+  const meta = () => get(`_getLastFileMeta()`), compte = () => get(`[globalThis.__lus, globalThis.__retraits]`);
+  const copie = `{ label: 'a.json', date: '2026-01-01T00:00:00.000Z', data: { gros: 1 } }`;
+  try {
+    // 1. Venant de la 2.179.0 : étiquette avec la taille de la copie, copie dans IndexedDB
+    ev(`localStorage.removeItem(LS_LAST_KEY); globalThis.__idb.lastfile = ${copie};
+        localStorage.setItem(LS_LAST_META_KEY, JSON.stringify({ label: 'a.json', date: '2026-01-01T00:00:00.000Z', bytes: 123456 })); 0`);
+    await ev(`_dropLastFileCopy()`);
+    assert.deepEqual(get(`globalThis.__idb`), {}, 'la copie quitte IndexedDB');
+    assert.deepEqual(meta(), { label: 'a.json', date: '2026-01-01T00:00:00.000Z' }, "l'étiquette reste, sans la taille");
+    assert.deepEqual(compte(), [0, 1], 'sans relire le mégaoctet');
+    // 2. Lancements suivants : plus rien à faire, IndexedDB n'est même pas touché
+    await ev(`_dropLastFileCopy()`);
+    assert.deepEqual(compte(), [0, 1]);
+    // 3. Version plus ancienne : copie sans étiquette → on lui prend son nom et sa date
+    ev(`localStorage.removeItem(LS_LAST_META_KEY); globalThis.__idb.lastfile = ${copie}; 0`);
+    await ev(`_dropLastFileCopy()`);
+    assert.deepEqual(get(`globalThis.__idb`), {});
+    assert.deepEqual(meta(), { label: 'a.json', date: '2026-01-01T00:00:00.000Z' });
+    // 4. Avant la 2.25.0 : la copie est dans la mémoire locale, qu'elle encombrait
+    ev(`localStorage.removeItem(LS_LAST_META_KEY);
+        localStorage.setItem(LS_LAST_KEY, JSON.stringify({ label: 'vieux.json', date: '2025-09-01T00:00:00.000Z', data: 'x'.repeat(200 * 1024) })); 0`);
+    await ev(`_dropLastFileCopy()`);
+    assert.equal(get(`localStorage.getItem(LS_LAST_KEY)`), null, "l'ancienne clé de la mémoire locale est retirée");
+    assert.equal(meta().label, 'vieux.json');
+    assert.equal(get(`globalThis.__toasts.length`), 1, 'la place libérée est annoncée');
+    // 5. Jamais eu de copie : rien n'est écrit
+    ev(`localStorage.removeItem(LS_LAST_META_KEY); globalThis.__retraits = 0; 0`);
+    await ev(`_dropLastFileCopy()`);
+    assert.equal(meta(), null);
+    assert.equal(get(`globalThis.__retraits`), 0);
+    // 6. IndexedDB refuse : rien n'est noté, on retentera
+    ev(`globalThis.__idb.lastfile = ${copie}; _idbDelete = async () => { throw new Error('refus'); };
+        localStorage.setItem(LS_LAST_META_KEY, JSON.stringify({ label: 'a.json', date: 'd', bytes: 9 })); 0`);
+    const w = console.warn; console.warn = () => {};
+    try { await ev(`_dropLastFileCopy()`); } finally { console.warn = w; }
+    assert.equal(meta().bytes, 9, 'le ménage ne se note pas fait quand il a échoué');
+    // 7. Un export ne note que le nom et la date
+    ev(`_noteLastFile('plan-classe-2026.json')`);
+    assert.deepEqual(Object.keys(meta()).sort(), ['date', 'label']);
+    assert.equal(meta().label, 'plan-classe-2026.json');
+  } finally {
+    ev(`[idbLoadHandleKey, _idbDelete, toast] = globalThis.__vraies; localStorage.removeItem(LS_LAST_META_KEY); localStorage.removeItem(LS_LAST_KEY); 0`);
+  }
 });
 
 test('_renderMemo : une valeur par couple, calculée une seule fois — null compris, et (a) distinct de (a, b)', () => {

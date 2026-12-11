@@ -10308,7 +10308,7 @@ const APP_VERSION    = '2.180.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-11T11:36:01Z';
+const APP_BUILD_DATE = '2026-12-11T14:22:14Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -13512,20 +13512,17 @@ function classesUsingSalle(salleId) {
 }
 
 const LS_KEY      = 'planClasse_v3';
-const LS_LAST_KEY = 'planClasse_last';   // héritage — migré vers IndexedDB au 1er lancement (cf. _migrateLastFileToIdb)
-// ⚠️ La copie du « dernier fichier chargé » est une copie INTÉGRALE de S (≈ 1 Mo aujourd'hui,
-// ≈ 2,3 Mo en fin d'année). La garder dans localStorage DOUBLAIT l'occupation et menait droit
-// à la saturation sur les navigateurs qui plafonnent localStorage (~4,6 Mo mesurés chez
-// l'utilisateur : 2,3 de données + 2,3 de copie = le mur, atteint en juin). Elle vit donc
-// dans IndexedDB, qui puise dans le quota général. Ne pas la remettre ici.
-const LAST_FILE_IDB_KEY = 'lastfile';
-// Métadonnées de cette copie (étiquette, date, taille) — minuscules, gardées en mémoire locale.
-// Deux raisons : afficher l'étiquette du header sans extraire le mégaoctet d'IndexedDB à chaque
-// démarrage, et donner à la jauge la taille EXACTE de la copie. ⚠️ Ne pas se fier à
-// `estimate().usageDetails.indexedDB` pour ça : mesuré à 14 Ko juste après l'écriture d'une copie
-// de 900 Ko (le compteur de quota ne se met pas à jour tout de suite) — c'est la même erreur que
-// de prendre `estimate().usage` pour le volume de localStorage.
+// Étiquette « Dernier : … » du menu Fichier : nom et date du dernier fichier exporté, importé ou
+// restauré ({ label, date }), en mémoire locale.
+// ⚠️ Rien d'autre. Jusqu'en 2.179.0 une copie INTÉGRALE de S (≈ 1 Mo, ≈ 2,3 Mo en fin d'année)
+// partait avec elle — dans la mémoire locale d'abord, où elle DOUBLAIT l'occupation et menait à
+// la saturation (~4,6 Mo mesurés chez l'utilisateur), puis dans IndexedDB (2.25.0) — pour un
+// bouton « Recharger le dernier fichier » qui n'existe plus : rien ne la relisait. Ne pas la
+// recréer ; « 📂 Ouvrir un fichier ou une version… » couvre ce besoin. Les deux clés ci-dessous
+// ne servent plus qu'à RETIRER la copie restée sur l'appareil (_dropLastFileCopy, au lancement).
 const LS_LAST_META_KEY = 'planClasse_lastFileMeta';
+const LS_LAST_KEY = 'planClasse_last';   // héritage ≤ 2.24 : la copie, en mémoire locale
+const LAST_FILE_IDB_KEY = 'lastfile';    // héritage 2.25 – 2.179 : la copie, dans IndexedDB
 
 // ─── Tris persistés ────────────────────────────────────────────────
 // Permet de garder l'ordre de tri choisi par l'utilisateur entre les sessions
@@ -28381,14 +28378,13 @@ function copyMondayToWeekdays() {
 // Applique `remap(clé) → nouvelle clé, ou null pour la retirer` à TOUT ce qui, pour une salle,
 // est indexé par place « r,c » : la salle (places vides, îlots, places exclues du QCM, ordres de
 // ramassage), les classes qui l'occupent (plan, groupes, tags de place, tablettes, places
-// autorisées, places des AESH), le surlignage des déplacés et les instantanés de positions.
+// autorisées, places des AESH), le surlignage des déplacés, les instantanés de positions et les
+// plans figés des appels et des devoirs pris dans la salle.
 // ⚠️ Source unique : toute nouvelle structure indexée par place s'ajoute ICI — décalage de
 // colonnes et réduction de rangées en héritent ensemble (un test balaie ce qui reste).
 // Jusqu'en 2.179.0 la liste existait en deux exemplaires, et les mêmes quatre structures
 // manquaient aux deux : places des AESH (du plan et des instantanés), places exclues du QCM,
 // ordres de ramassage — elles restaient sur place pendant que tout le reste glissait.
-// Non touchés, exprès : les plans figés des appels et des évaluations (S.seatingSnapshots),
-// photos d'époque rangées par empreinte de leur contenu.
 function _remapSalleKeys(salleId, remap) {
   const salle = S.salles?.[salleId];
   if (!salle) return;
@@ -28453,6 +28449,52 @@ function _remapSalleKeys(salleId, remap) {
         if (snap.data.seating) snap.data.seating = map(snap.data.seating);
         aesh(snap.data.aeshSeating);
       }
+    }
+  }
+  // Plans figés des appels et des devoirs pris dans cette salle (S.seatingSnapshots). Ce sont
+  // des photos d'époque, mais elles sont redessinées sur la salle d'AUJOURD'HUI (🖼 plan d'un
+  // appel passé, mini-plan d'un devoir) et lues place par place par l'ordre de ramassage d'un
+  // devoir passé. Laissées sur place, elles se retrouvaient décalées d'une colonne par rapport à
+  // tout le reste — et l'ordre de ramassage, qui suit désormais la salle, classait de travers
+  // les devoirs passés (0 élève sur 30 au bon rang après une colonne de plus, mesuré sur la démo).
+  // Le pool est dédupliqué par empreinte du contenu : on n'y modifie donc rien. Le plan décalé
+  // est rangé sous sa propre empreinte, la référence change, l'ancien part s'il ne sert plus.
+  const moved = new Map();   // ancienne empreinte → nouvelle (un même plan sert à plusieurs appels)
+  _forEachFrozenSeating(salleId, (hash, setHash) => {
+    if (!moved.has(hash)) {
+      const snap = _getSeatingSnapshot(hash);
+      moved.set(hash, snap ? _registerSeatingSnapshot(map(snap)) : hash);
+    }
+    if (moved.get(hash) !== hash) setHash(moved.get(hash));
+  }, aesh);
+  if (moved.size) _gcSeatingSnapshots();
+}
+
+// Plans figés pris dans une salle : fn(empreinte, poser) pour celui de chaque appel enregistré et
+// de chaque devoir — poser(nouvelle empreinte, ou null s'il ne reste personne) le remplace.
+// `aesh`, s'il est donné, reçoit les places figées des AESH de chaque appel ({ n° : place }).
+// La salle d'un plan figé est celle que l'appel (aeshSalleIdSnap) ou le devoir (seatingRoomIds,
+// depuis la 2.49.0) a retenue. Sans salle retenue : la salle ACTIVE de la classe, comme partout
+// ailleurs (_lateFindSlot, _seatingFitsRoom) — c'est sur elle que ces plans sont redessinés.
+function _forEachFrozenSeating(salleId, fn, aesh) {
+  const inRoom = (known, classId) => (known || S.classes?.[classId]?.activeRoom) === salleId;
+  for (const [cid, recs] of Object.entries(S.attendance || {})) {
+    for (const r of Object.values(recs || {})) {
+      if (!r || typeof r !== 'object' || !inRoom(r.aeshSalleIdSnap, cid)) continue;
+      if (r.seatingHash) fn(r.seatingHash, h => { r.seatingHash = h; });
+      if (aesh) aesh(r.aeshSeatingSnap);
+    }
+  }
+  for (const ev of Object.values(S.evaluations || {})) {
+    if (!ev || typeof ev !== 'object') continue;
+    for (const [cid, h] of Object.entries(ev.seatingHashes || {})) {
+      if (h && inRoom(ev.seatingRoomIds?.[cid], cid)) fn(h, nh => { if (nh) ev.seatingHashes[cid] = nh; else delete ev.seatingHashes[cid]; });
+    }
+    // Ancien champ à une classe (ev.seatingHash) : encore posé en double de seatingHashes[classe]
+    // à la création, et lu à défaut de celui-ci (_evalSeatingHashFor) — il suit donc lui aussi.
+    const c0 = ev.classId || (Array.isArray(ev.classIds) ? ev.classIds[0] : null);
+    if (ev.seatingHash && c0 && inRoom(ev.seatingRoomIds?.[c0], c0)) {
+      fn(ev.seatingHash, nh => { if (nh) ev.seatingHash = nh; else delete ev.seatingHash; });
     }
   }
 }
@@ -39361,23 +39403,21 @@ async function idbLoadHandleKey(key) {
     });
   } catch(e) { return null; }
 }
-// Écriture IndexedDB qui ATTEND la fin de la transaction et PROPAGE l'erreur — contrairement à
+// Suppression IndexedDB qui ATTEND la fin de la transaction et PROPAGE l'erreur — contrairement à
 // idbSaveHandleKey ci-dessus, best-effort et silencieuse (suffisant pour un handle de dossier :
-// au pire l'utilisateur re-choisit son dossier). Indispensable pour la copie du dernier fichier :
-// on ne supprime l'ancienne clé localStorage qu'après une écriture CONFIRMÉE, et un échec doit
-// remonter jusqu'à l'utilisateur au lieu d'être avalé.
-function _idbPut(key, val) {
+// au pire l'utilisateur re-choisit son dossier). L'appelant ne note le ménage fait qu'après une
+// suppression CONFIRMÉE.
+function _idbDelete(key) {
   return new Promise((res, rej) => {
     idbOpen().then(db => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(val, key);
+      tx.objectStore(IDB_STORE).delete(key);
       tx.oncomplete = () => res(true);
-      tx.onerror    = () => rej(tx.error || new Error('écriture refusée'));
+      tx.onerror    = () => rej(tx.error || new Error('suppression refusée'));
       tx.onabort    = () => rej(tx.error || new Error('transaction annulée'));
     }).catch(rej);
   });
 }
-function _idbGet(key) { return idbLoadHandleKey(key); }
 async function tryRestoreQcmDirHandle() {
   if (!window.showDirectoryPicker) { updateQcmDirInfo(); return; }
   const h = await idbLoadHandleKey('qcm-dir');
@@ -40091,7 +40131,7 @@ async function loadFromHandle(idx) {
         undoStack = []; redoStack = []; updateUndoRedoUI();
         if (!S.cur && Object.keys(S.classes).length) S.cur = Object.keys(S.classes)[0];
         save();
-        saveLastFile(name, JSON.parse(JSON.stringify(S)));
+        _noteLastFile(name);
         refreshSelector();
         if (S.cur) {
           const cls = S.classes[S.cur];
@@ -40112,22 +40152,10 @@ async function loadFromHandle(idx) {
 // ═══════════════════════════════════════════════════════════
 // EXPORT / IMPORT JSON
 // ═══════════════════════════════════════════════════════════
-// Stockée dans IndexedDB (cf. LAST_FILE_IDB_KEY). L'asynchrone est sans risque ici : les quatre
-// sites d'appel sont des gestes explicites de l'utilisateur (2 exports, 1 import, 1 restauration
-// de version), jamais `beforeunload` — la contrainte qui interdit l'async à save().
-async function saveLastFile(label, data) {
-  try {
-    const date = new Date().toISOString();
-    await _idbPut(LAST_FILE_IDB_KEY, { label, date, data });
-    // Métadonnées écrites APRÈS l'écriture confirmée : si IndexedDB refuse, l'étiquette continue
-    // de décrire la copie réellement présente (l'ancienne) au lieu de mentir sur la nouvelle.
-    _setLastFileMeta({ label, date, bytes: _byteLen(JSON.stringify(data)) });
-  } catch (e) {
-    // Anciennement un `catch(e){}` muet : la copie cessait de se mettre à jour sans un mot, et
-    // « Recharger le dernier fichier » proposait ensuite une version périmée en se croyant à jour.
-    console.warn('Copie du dernier fichier échouée :', e);
-    toast('⚠️ Copie du dernier fichier non enregistrée — « Recharger » proposerait une version antérieure.', 'warn');
-  }
+// Note le dernier fichier exporté, importé ou restauré : seulement son nom et sa date, pour
+// l'étiquette du menu Fichier (cf. LS_LAST_META_KEY — plus de copie des données).
+function _noteLastFile(label) {
+  _setLastFileMeta({ label, date: new Date().toISOString() });
   refreshLastFileUI();
 }
 
@@ -40142,38 +40170,35 @@ function _getLastFileMeta() {
   } catch (_) { return null; }
 }
 
-// Lecture de la copie : IndexedDB d'abord, REPLI sur l'ancienne clé localStorage si la migration
-// n'a pas pu aboutir (navigateur où IndexedDB est indisponible ou refusé). Sans ce repli, une
-// migration échouée rendrait inaccessible une copie pourtant toujours présente — perte de filet
-// silencieuse, exactement ce qu'on cherche à éviter ici.
-async function _getLastFileRecord() {
-  let rec = null;
-  try { rec = await _idbGet(LAST_FILE_IDB_KEY); } catch (_) { rec = null; }
-  if (rec && (rec.label || rec.data)) return rec;
-  try {
-    const raw = localStorage.getItem(LS_LAST_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (_) {}
-  return null;
-}
-
-// Migration unique localStorage → IndexedDB de la copie du dernier fichier.
-// L'ancienne clé n'est supprimée QU'APRÈS une écriture confirmée : si IndexedDB refuse,
-// on ne perd rien et on retentera au prochain lancement. Idempotente.
-async function _migrateLastFileToIdb() {
+// Retire la copie intégrale des données laissée par les versions ≤ 2.179.0 (IndexedDB, et la
+// mémoire locale avant la 2.25.0) : plus rien ne la lisait. Son nom et sa date sont gardés pour
+// l'étiquette. Une étiquette SANS champ « bytes » marque le ménage fait (les anciennes versions
+// y notaient la taille de la copie) : on ne revient alors plus ici. Si IndexedDB refuse, rien
+// n'est noté et on retentera au prochain lancement.
+async function _dropLastFileCopy() {
   let raw = null;
-  try { raw = localStorage.getItem(LS_LAST_KEY); } catch (_) { return; }
-  if (!raw) return;
-  const freed = _byteLen(LS_LAST_KEY) + _byteLen(raw);
+  try { raw = localStorage.getItem(LS_LAST_KEY); } catch (_) {}
+  const meta = _getLastFileMeta();
+  if (meta && !('bytes' in meta) && !raw) return;
+  let rec = null;
+  if (!meta) {
+    try { rec = await idbLoadHandleKey(LAST_FILE_IDB_KEY); } catch (_) {}
+    if (!rec && raw) { try { rec = JSON.parse(raw); } catch (_) {} }
+    if (!rec && !raw) return;   // jamais eu de copie
+  }
+  const keep = meta || rec;
   try {
-    const rec = JSON.parse(raw);
-    await _idbPut(LAST_FILE_IDB_KEY, rec);
-    _setLastFileMeta({ label: rec.label, date: rec.date, bytes: _byteLen(JSON.stringify(rec.data || null)) });
-    localStorage.removeItem(LS_LAST_KEY);
-    // Sans ce message, la place occupée chute d'un coup sans explication à la réouverture de ⓘ.
-    if (freed > 100 * 1024) toast(`💾 ${_fmtBytes(freed)} libérés en mémoire locale (copie du dernier fichier déplacée).`);
+    await _idbDelete(LAST_FILE_IDB_KEY);
+    if (keep && keep.label) _setLastFileMeta({ label: keep.label, date: keep.date });
   } catch (e) {
-    console.warn('Migration de la copie du dernier fichier échouée :', e);
+    console.warn('Ancienne copie du dernier fichier non retirée :', e);
+    return;
+  }
+  if (raw) {
+    try { localStorage.removeItem(LS_LAST_KEY); } catch (_) { return; }
+    // Sans ce message, la place occupée chute d'un coup sans explication à la réouverture de ⓘ.
+    const freed = _byteLen(LS_LAST_KEY) + _byteLen(raw);
+    if (freed > 100 * 1024) toast(`💾 ${_fmtBytes(freed)} libérés en mémoire locale (ancienne copie du dernier fichier, qui ne servait plus).`);
   }
 }
 
@@ -40189,12 +40214,10 @@ function _truncateFilename(name, max) {
   return s.slice(0, headLen) + '…' + ext;
 }
 
-async function refreshLastFileUI() {
+function refreshLastFileUI() {
   try {
-    // Chemin rapide : les métadonnées suffisent à l'étiquette — inutile de sortir la copie
-    // entière d'IndexedDB à chaque démarrage pour afficher un nom et une date.
-    const meta = _getLastFileMeta() || await _getLastFileRecord();
-    if (!meta || !meta.label) return;
+    const meta = _getLastFileMeta();
+    if (!meta) return;
     const { label, date } = meta;
     const d = new Date(date);
     const dateShort = d.toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit' });
@@ -40207,44 +40230,6 @@ async function refreshLastFileUI() {
       el.title = `Dernier fichier chargé : ${label}\nLe ${dateFull} à ${timeShort}`;
     }
   } catch(e) {}
-}
-
-async function loadLastFile() {
-  try {
-    const rec = await _getLastFileRecord();
-    if (!rec || !rec.data) return toast('Aucun fichier en mémoire.');
-    const { label, date, data } = rec;
-    const d = new Date(date);
-    const fmt = d.toLocaleDateString('fr-FR') + ' ' +
-                d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
-    _uiConfirm({
-      title: '📂 Recharger le dernier fichier', okLabel: '📂 Recharger', okClass: 'btn-w',
-      message: `Recharger "${label}" (${fmt}) ?\nLes modifications non exportées seront perdues.`,
-      onOk: () => {
-        // Copie défensive de S au cas où postLoadHook échoue
-        const _backup = S;
-        try {
-          S = data;
-          postLoadHook(); // CRITIQUE : migration + accesseurs (sinon plante sur fichiers anciens)
-          if (!S.cur && Object.keys(S.classes).length)
-            S.cur = Object.keys(S.classes)[0];
-        } catch(e) {
-          S = _backup;
-          return appAlert('📄 Erreur de chargement', e.message + '\n\nLes données précédentes ont été restaurées.', 'error');
-        }
-        save();
-        refreshSelector();
-        if (S.cur) {
-          const cls = S.classes[S.cur];
-          document.getElementById('cls-sel').value = S.cur;
-          _refreshHdrClassInfo(cls);
-        }
-        renderUserLinks(); // les liens externes du fichier rechargé remplacent les précédents
-        renderClasses();
-        toast(`✅ "${label}" rechargé.`);
-      },
-    });
-  } catch(err) { appAlert('⚠️ Erreur', err.message, 'error'); }
 }
 
 async function exportJSON() {
@@ -40267,7 +40252,7 @@ async function exportJSON() {
         const w  = await fh.createWritable();
         await w.write(json);
         await w.close();
-        saveLastFile(filename, JSON.parse(json));
+        _noteLastFile(filename);
         _dirtySinceExport = false;
         _updateDirtyIndicator();
         toast(`💾 Sauvegardé dans ${dirHandle.name}/${filename}`);
@@ -40286,7 +40271,7 @@ async function exportJSON() {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-  saveLastFile(filename, JSON.parse(json));
+  _noteLastFile(filename);
   _dirtySinceExport = false;
   _updateDirtyIndicator();
   toast('Export téléchargé.');
@@ -40434,7 +40419,7 @@ function importJSON(e) {
           return appAlert('📄 Fichier corrompu', err.message + '\n\nLes données précédentes ont été restaurées.', 'error');
         }
         save();
-        saveLastFile(file.name, JSON.parse(JSON.stringify(S)));
+        _noteLastFile(file.name);
         refreshSelector();
         if (S.cur) {
           const cls = S.classes[S.cur];
@@ -42213,6 +42198,8 @@ function _seedDemoAttendance() {
   // Helper : crée un record et le pousse dans S.attendance[classId]
   const _push = (classId, rec) => {
     if (!S2.attendance[classId]) S2.attendance[classId] = {};
+    // Comme un appel enregistré à la main (_doSaveAttendance) : la photo du plan retient sa salle.
+    rec.aeshSalleIdSnap = S2.classes[classId]?.activeRoom || null;
     S2.attendance[classId][rec.id] = rec;
   };
 
@@ -45774,9 +45761,9 @@ function init() {
   // via le tableur de l'éval Type B + son overlay "Plan de classe")
   const demoJustInstalled = createDemo();
   refreshSelector();
-  // Migration d'abord (sort la copie du dernier fichier de localStorage), puis l'étiquette du
-  // header. Non bloquant : ne met à jour qu'un libellé, rien dont le 1er render dépende.
-  _migrateLastFileToIdb().then(refreshLastFileUI);
+  // Ménage d'abord (l'ancienne copie du dernier fichier, dont on garde le nom et la date), puis
+  // l'étiquette du menu Fichier. Non bloquant : rien dont le 1er rendu dépende.
+  _dropLastFileCopy().then(refreshLastFileUI);
   renderUserLinks(); // Liens externes (ENT, Pronote, etc.) dans le header
 
   if (S.cur && S.classes[S.cur]) {
@@ -46847,21 +46834,13 @@ async function _renderStorageGauge(force) {
   const occupe = `<strong>${_fmtBytes(lsBytes)}</strong> en mémoire locale sur <strong>${_fmtBytes(total)}</strong> réellement disponibles ici (${pctTxt} %).${compo}`;
   // D'où vient le chiffre : mesuré, pas supposé. Sans cette phrase l'utilisateur ne peut
   // pas savoir si on lui donne une valeur réelle ou une convention.
-  let prov = cap.source === 'quota'
+  const prov = cap.source === 'quota'
     ? ` Mesuré sur ce navigateur : la mémoire locale est adossée au quota de stockage de la page`
       + (cacheBytes != null ? `, dont ${_fmtBytes(cacheBytes)} sont déjà pris par le cache de l'application` : '')
       + `.`
     : cap.source === 'saturé'
       ? ` Plus aucune écriture ne passe : l'espace est saturé.`
       : ` Plafond mesuré par écriture de test sur ce navigateur (il applique une limite propre à la mémoire locale, indépendante du quota global).`;
-  // La copie du dernier fichier chargé a quitté la mémoire locale (cf. LAST_FILE_IDB_KEY).
-  // Sans cette phrase, la chute d'occupation après la mise à jour serait inexplicable — et
-  // l'utilisateur pourrait croire que sa copie de secours a disparu.
-  const lastMeta = _getLastFileMeta();
-  if (lastMeta && lastMeta.bytes > 100 * 1024) {
-    prov += ` La copie du dernier fichier chargé (${_fmtBytes(lastMeta.bytes)}) est rangée à part, hors mémoire locale : elle ne pèse pas sur le plafond ci-dessus.`;
-  }
-
   let note;
   if (pct >= 85) {
     note = `<div class="sto-note" style="color:var(--danger-fg);font-weight:600">⚠️ ${occupe} Exporte tes données, puis allège : supprime des instantanés, ou réinitialise en fin d'année (💾 Données → 🗑 Réinitialiser le fichier…).<br><span style="font-weight:400">${prov} ${bouton}</span></div>`;
@@ -52239,7 +52218,7 @@ function _evalTableurRender() {
       inlineComps.forEach((c, i) => {
         const niv = levelOf(sid, c.id);
         const bl = i === 0 ? lead : 'border-left:1px solid var(--rule-line-soft);';
-        h += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};${bl}" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement)">${_compPillHTML(niv)}</td>`;
+        h += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};${bl}" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement, comme au bilan des compétences)">${_compPillHTML(niv)}</td>`;
       });
       return h;
     };
@@ -53318,35 +53297,20 @@ function _evalListEvaluatedCompetences(ev, sortMode, classId) {
   return comps;
 }
 
-// Niveau atteint par sid sur une compétence donnée. Pour Type B, délègue à
-// _computeStudentCompetenceLevel (existant). Pour Type C, agrège les points
-// obtenus sur les questions liées à cette compétence et convertit en niveau 1..4.
+// Niveau atteint par sid sur une compétence dans UN devoir, pour l'affichage (pastilles des
+// tableurs, détail de la note, 📊 Résultats du devoir) et les statistiques de pied de tableau.
+// ⚠️ Même règle que le bilan et les exports (arbitrage de l'utilisateur du 2026-12-11). Jusqu'en
+// 2.179.0 le type C avait ici sa règle à lui — total des points de la compétence, seuils fixes
+// 25 / 50 / 75 %, toujours quatre niveaux, questions retirées comptées — qui ignorait le réglage
+// « Conversion note → niveau » : sur la démo, une pastille sur trois affichait un niveau de plus
+// que celui du bilan et de MBN (3,1 / 4 → 4 à l'écran, 3 au bilan).
+//   · B, D : le niveau de _evalCompLevelRaw (B : non arrondi, la pastille arrondit) ;
+//   · C : l'ENTIER qui alimente le bilan (_evalCompetenceLevel) ;
+//   · A : rien — son tableur n'a pas de colonne de compétence.
 function _evalStudentLevelForComp(ev, sid, cid) {
   if (!ev) return null;
   if (ev.type === 'B' || ev.type === 'D') return _evalCompLevelRaw(ev, sid, cid);   // annulation comprise
-  if (ev.type === 'C') {
-    let gotPts = 0, maxPts = 0, anySaisi = false;
-    const values = ev.notes?.[sid]?.values || {};
-    const _skc = _evalStuClassId(ev, sid);
-    for (const mn of (ev.miniNotes || [])) {
-      if (!(mn.competenceIds || []).includes(cid)) continue;
-      if (_subSkippedFor(mn, _skc)) continue;
-      const v = values[mn.id];
-      if (v === 'A') { anySaisi = true; continue; }
-      if (typeof v !== 'number') continue;
-      gotPts += v;
-      maxPts += (mn.max || 0);
-      anySaisi = true;
-    }
-    if (!anySaisi || maxPts === 0) return null;
-    if (_evalCompsVoided(ev, sid)) return _voidedCompLevel();   // copie annulée
-    const ratio = Math.max(0, Math.min(1, gotPts / maxPts));
-    // Conversion 0..1 → niveau 1..4 (seuils 25%, 50%, 75%)
-    if (ratio < 0.25) return 1;
-    if (ratio < 0.50) return 2;
-    if (ratio < 0.75) return 3;
-    return 4;
-  }
+  if (ev.type === 'C') return _evalCompetenceLevel(ev, sid, cid);                   // idem, par _evalCompLevelRaw
   return null;
 }
 
@@ -55036,7 +55000,7 @@ function _evalTableurRenderB(ev, cls) {
     // saisie (un aplat ici faisait basculer la colonne d'un rendu à l'autre).
     for (const c of inlineCompsB) {
       const niv = levelOf(sid, c.id);
-      html += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};border-left:1px solid var(--rule-line-soft)" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement)">${_compPillHTML(niv)}</td>`;
+      html += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};border-left:1px solid var(--rule-line-soft)" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement, comme au bilan des compétences)">${_compPillHTML(niv)}</td>`;
     }
     // Cellule Remarque (par élève)
     const remark = ev.studentRemarks?.[sid] || '';

@@ -11,9 +11,13 @@
    OPTIONS
      --cur <fichier>     version à juger (défaut : ../plan de classe.html)
      --hors-correctif    retire des deux côtés ce qu'un correctif VOULU change, pour prouver que
-                         rien d'autre ne bouge. Aujourd'hui : les quatre structures que
-                         _remapSalleKeys suit depuis la v2.180.0 (AESH, AESH des instantanés,
-                         places exclues du QCM, ordres de ramassage). À adapter au correctif du jour.
+                         rien d'autre ne bouge. Aujourd'hui : ce que _remapSalleKeys suit depuis
+                         la v2.180.0 (AESH, AESH des instantanés, places exclues du QCM, ordres
+                         de ramassage, plans figés des appels et des devoirs). À adapter au
+                         correctif du jour.
+
+   Le numéro de version écrit dans les données (S.appVersion) est neutralisé : il diffère
+   forcément d'une version à l'autre.
 
    Une opération réécrite s'ajoute à la liste OPS plus bas. ⚠️ Données de démo uniquement. */
 const fs = require('fs'), path = require('path');
@@ -86,14 +90,17 @@ function mesure(html) {
       app.__TESTEVAL(`S = JSON.parse(globalThis.__D); postLoadHook(); applyAccessorsAll(); undoStack.length = 0; redoStack.length = 0; ${PREP}; _uiConfirm = function (o) { o && o.onOk && o.onOk(); }; toast = function (m) { globalThis.__TOASTS.push(String(m)); }; renderConfigGrid = renderTeacherGrid = renderStudents = renderRemindersModal = function () {}; closeMod2 = function (id) { globalThis.__TOASTS.push('ferme ' + id); }; 0`);
       let err = ''; try { app.__TESTEVAL(code + '; 0'); } catch (e) { err = 'THROW ' + e.message; }
       const dev = app.__TESTEVAL(`String(_DEVICE_ID)`);
-      // --hors-correctif : retire des deux côtés les quatre structures que la version courante
-      // fait désormais suivre (AESH, AESH des instantanés, places exclues du QCM, ordres de ramassage).
+      // --hors-correctif : retire des deux côtés ce que la version courante fait désormais suivre
+      // (AESH, AESH des instantanés, places exclues du QCM, ordres de ramassage, plans figés).
       if (process.argv.includes('--hors-correctif')) app.__TESTEVAL(`(() => {
         for (const s of Object.values(S.salles)) { delete s.qcmExcluded; for (const p of (s.collectPatterns || [])) delete p.order; }
         for (const c of Object.values(S.classes)) for (const r of Object.values(c.rooms || {})) delete r.aeshSeating;
         for (const n of Object.values(S.snapshots || {})) if (n && n.data) delete n.data.aeshSeating;
+        S.seatingSnapshots = {};
+        for (const recs of Object.values(S.attendance || {})) for (const r of Object.values(recs || {})) { delete r.seatingHash; delete r.aeshSeatingSnap; }
+        for (const e of Object.values(S.evaluations || {})) { delete e.seatingHashes; delete e.seatingHash; }
       })()`);
-      out[nom] = err + '|' + app.__LOG + '|' + JSON.stringify(app.__TOASTS) + '|' + app.__TESTEVAL(`JSON.stringify(S)`).split(dev).join('DEVICE');
+      out[nom] = err + '|' + app.__LOG + '|' + JSON.stringify(app.__TOASTS) + '|' + app.__TESTEVAL(`JSON.stringify(S)`).split(dev).join('DEVICE').replace(/"appVersion":"[^"]*"/g, '"appVersion":"V"');
     }
   } finally { console.warn = w; console.log = l; Date.now = now; }
   return out;
