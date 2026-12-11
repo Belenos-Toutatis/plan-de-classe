@@ -12,7 +12,8 @@ const ev = c => sb.__TESTEVAL(c);
 const get = c => JSON.parse(ev('JSON.stringify(' + c + ')') ?? 'null');
 ev(`save=function(){}; refreshSelector=function(){}; renderClasses=function(){}; renderStudents=function(){};
     toast=function(m){ globalThis.__lastToast = m; }; _updateDirtyIndicator=function(){}; renderAnon=function(){};
-    _uiConfirm=function(o){ globalThis.__lastConfirm = o.message; o && o.onOk && o.onOk(); };`);
+    _uiConfirm=function(o){ globalThis.__lastConfirm = o.message; o && o.onOk && o.onOk(); };
+    _evalTableurRender=function(){};`);
 const DIR = path.join(__dirname, 'fixtures', 'anonymat');
 const ROWS = [['3001', 'DURAND', 'Léa', 'F', '3EME A'], ['3002', 'LEFÈVRE', 'Noé', 'M', '3EME A'], ['3003', 'DE LA ROCHE', 'Jean-Marc', 'M', '3EME B'],
   ['3004', "N'DIAYE", 'Inès', 'F', '3EME B'], ['3005', 'MARTINEZ', 'Zoe', 'F', '3EME C'], ['3006', 'INCONNU', 'Paul', 'M', '3EME C']];
@@ -83,7 +84,7 @@ test('anonymat : copies saisies par numéro, note sur le barème, levée de l\'a
   assert.deepStrictEqual(plan.noStudent, ['9999']);
   assert.strictEqual(plan.overwrite, 1, 'la note de a2 déjà saisie (q1 : 3) serait remplacée');
   ev(`_anonLift()`);
-  assert.match(ev('globalThis.__lastConfirm'), /3 copies[\s\S]*1 note déjà saisie[\s\S]*1 copie reste ici/);
+  assert.match(ev('globalThis.__lastConfirm'), /3 copies[\s\S]*1 note déjà saisie[\s\S]*1 copie reste anonyme/);
   assert.deepStrictEqual(get(`S.evaluations.bb.notes.a1.values`), { q1: 8, q2: 12, q3: 20 });
   assert.deepStrictEqual(get(`S.evaluations.bb.notes.b2.values`), { q1: 5, q2: 'A', q3: 10 });
   assert.strictEqual(get(`S.evaluations.bb.notes.a2.values.q1`), 6);
@@ -112,4 +113,48 @@ test('anonymat : purge d\'un élève supprimé, JSON forgé assaini au chargemen
   assert.deepStrictEqual(a.lifted, {});
   ev(`S.evaluations.bb.anon = 'texte'; postLoadHook();`);
   assert.strictEqual(get(`S.evaluations.bb.anon || null`), null);
+});
+
+
+test('anonymat : séries de numéros, liste collée, la table crée toutes les copies', () => {
+  assert.deepStrictEqual(get(`_anonSeries('3001', 4)`), ['3001', '3002', '3003', '3004']);
+  assert.deepStrictEqual(get(`_anonSeries('A0098', 3)`), ['A0098', 'A0099', 'A0100'], 'préfixe et zéros gardés');
+  assert.deepStrictEqual(get(`_anonSeries('12-B', 2)`), ['12-B', '13-B'], 'suffixe gardé');
+  assert.deepStrictEqual(get(`_anonSeries('ABC', 3)`), [], 'sans chiffres : rien');
+  assert.deepStrictEqual(get(`_anonParseList('3001\\n3002, 3003 ;3001\\t 3004 ')`), ['3001', '3002', '3003', '3004']);
+  state();
+  ev(`const e = S.evaluations.bb; _anonState(e).copies['3002'] = { values: { q1: 4 } }; _anonState(e).order = ['3002'];`);
+  assert.strictEqual(ev(`_anonAddNums(S.evaluations.bb, ['3010', '3001', '3002', '3003'])`), 3);
+  assert.deepStrictEqual(get(`S.evaluations.bb.anon.order`), ['3002', '3001', '3003', '3010'], 'ajoutés dans l\'ordre des numéros');
+  assert.deepStrictEqual(get(`S.evaluations.bb.anon.copies['3002'].values`), { q1: 4 }, 'une copie existante est gardée');
+});
+
+test('anonymat : les copies sont prêtées au tableur sans jamais être sauvegardées comme élèves', () => {
+  state();
+  ev(`const e = S.evaluations.bb, a = _anonState(e); a.copies['3001'] = { values: { q1: 5 } }; a.order = ['3001'];
+      _anonInject(e, S.classes['3A']);`);
+  assert.strictEqual(get(`S.eleves['anon~3001'].nom`), '3001');
+  assert.strictEqual(get(`Object.keys(S.eleves).includes('anon~3001')`), false, 'non énumérable');
+  assert.strictEqual(ev(`JSON.stringify(S).includes('anon~')`), false, 'ni sauvegardée ni dans l\'undo');
+  // Ce que le tableur écrit atterrit dans la copie.
+  ev(`const e = S.evaluations.bb; e.notes['anon~3001'].values.q2 = 7; e.notes['anon~3001'].comments = { q2: ['bien'] }; e.studentRemarks['anon~3001'] = 'soin';`);
+  assert.deepStrictEqual(get(`S.evaluations.bb.anon.copies['3001']`), { values: { q1: 5, q2: 7 }, comments: { q2: ['bien'] }, remark: 'soin' });
+  assert.strictEqual(ev(`_computeStudentEvalNote(S.evaluations.bb, 'anon~3001')`), 12 / 25 * 50, 'le calcul habituel marche sur une copie');
+  ev(`_anonUninject()`);
+  assert.strictEqual(get(`S.eleves['anon~3001'] || null`), null);
+  assert.strictEqual(get(`S.evaluations.bb.notes['anon~3001'] || null`), null);
+  // Levée : commentaires et remarque suivent la note.
+  ev(`const e = S.evaluations.bb; e.anon.table = [{ num: '3001', nom: 'DURAND', prenom: 'Léa', sid: 'a1', auto: true, score: 100 }];
+      _anonApplyLift(e, _anonLiftPlan(e).plan);`);
+  assert.deepStrictEqual(get(`S.evaluations.bb.notes.a1`), { values: { q1: 5, q2: 7 }, comments: { q2: ['bien'] } });
+  assert.strictEqual(get(`S.evaluations.bb.studentRemarks.a1`), 'soin');
+});
+
+test('anonymat : le fichier exemple se réimporte tel quel, dans les quatre formats', async () => {
+  for (const fmt of ['csv', 'xlsx', 'ods', 'odt']) {
+    const r = JSON.parse(await ev(`_anonSampleBlob('${fmt}').arrayBuffer().then(b => _sheetRead(new Uint8Array(b), 'x.${fmt}')).then(r => { const t = _anonParseTable(r.rows); return JSON.stringify({ kind: r.kind, t: t.rows.map(x => [x.num, x.nom, x.prenom, x.civ, x.classe]), err: t.error || null }); })`));
+    assert.strictEqual(r.err, null, fmt);
+    assert.strictEqual(r.kind, fmt.toUpperCase(), fmt);
+    assert.deepStrictEqual(r.t, [['3001', 'EXEMPLE', 'Léa', 'F', '3EME A'], ['3002', 'MODELE', 'Noé', 'M', '3EME A'], ['3003', 'DE LA FICTION', 'Inès', 'F', '3EME B']], fmt);
+  }
 });
