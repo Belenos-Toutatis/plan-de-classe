@@ -4205,10 +4205,35 @@ test('audit 2026-11-22 : fusion — compétence et discipline créées là-bas s
   assert.equal(get('S.disciplines.d5.isPrimary'), false, 'une seule discipline principale');
 });
 
-test('audit 2026-11-22 : Export ENT — la copie garde nom et remarque contre les formules', () => {
-  const src = ev('_evalExportToTSV.toString()');
-  assert.match(src, /_csvCellGuard\(r\.name\)/);
-  assert.match(src, /_csvCellGuard\(\(r\.remarque/);
+test('audit 2026-11-22 : Export ENT — la copie et le fichier gardent nom et remarque contre les formules', () => {
+  // Par le résultat, plus par le texte du code : la copie (tabulations) et le fichier (CSV)
+  // sortent du même tableau (_evalExportTable), chacun avec son échappement.
+  setState({
+    classes: { c1: { id: 'c1', nom: '6A', eleves: ['s1', 's2'], rooms: {} } },
+    eleves: { s1: { id: 's1', nom: '=SOMME(A1)', prenom: 'Zoé', classe_id: 'c1' }, s2: { id: 's2', nom: 'Martin', prenom: 'Ali', classe_id: 'c1' } },
+    competences: { k1: { id: 'k1', code: 'K1', name: '', domainId: '' } },
+    evalPrefs: { nbLevels: 4, maitrisePoints: [5, 8, 15, 20], codeAbsent: 'A', codeNonNote: 'NN' },
+    evaluations: { e1: { id: 'e1', type: 'A', classId: 'c1', noteMax: 20, nomCourt: 'DS',
+      miniNotes: [{ id: 'q1', max: 4, competenceIds: ['k1'] }],
+      notes: { s1: { values: { q1: 4 } }, s2: { values: { q1: 2 } } },
+      studentRemarks: { s1: '+ de soin\tici\nlà ; "bien"', s2: 'ok' } } },
+  });
+  ev(`migrateEvalDefaults(); _renduState.evalId = 'e1'; _renduState.classId = 'c1'; _evalExportColsState = { note: true, comps: true, remarque: true };`);
+  const tsv = ev(`_evalExportToTSV(S.evaluations.e1)`).split('\n').map(l => l.split('\t'));
+  assert.deepEqual(tsv[0], ['Élève', 'Note /20', 'K1', 'Remarque']);
+  assert.equal(tsv.length, 3, 'une remarque sur deux lignes ne coupe pas la ligne de la copie');
+  const l1 = tsv.find(l => l[0].includes('SOMME'));
+  assert.ok(l1[0].startsWith("'="), 'un nom qui commence par = est neutralisé à la copie');
+  assert.equal(l1[3], `'+ de soin ici là ; "bien"`, 'remarque : gardée contre la formule, tabulation et retour remplacés par une espace');
+  const csv = ev(`_evalExportToCSV(S.evaluations.e1)`);
+  assert.ok(csv.startsWith('Élève;Note /20;K1;Remarque\n'));
+  assert.ok(csv.includes(`'=SOMME(A1)`), 'un nom qui commence par = est neutralisé dans le fichier');
+  assert.ok(csv.includes(`"'+ de soin\tici\nlà ; ""bien"""`), 'remarque du fichier : gardée, entre guillemets, guillemets doublés');
+  // Colonnes décochées : la copie et le fichier suivent ensemble
+  ev(`_evalExportColsState = { note: false, comps: true, remarque: false };`);
+  assert.equal(ev(`_evalExportToTSV(S.evaluations.e1)`).split('\n')[0], 'Élève\tK1');
+  assert.equal(ev(`_evalExportToCSV(S.evaluations.e1)`).split('\n')[0], 'Élève;K1');
+  ev(`_evalExportColsState = { note: true, comps: true, remarque: true };`);
 });
 
 test('types A et C : la règle « Dernier / Meilleur » ne change ni l\'export ni le bilan (la moyenne fait foi)', () => {
@@ -4657,4 +4682,116 @@ test('voix du minuteur : la phrase enregistrée passe avant la voix du navigateu
     return JSON.stringify(played);
   })()`));
   assert.deepEqual(r, ['r300', 'r10']);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Redimensionner une salle — _remapSalleKeys, source unique de ce qui est indexé
+// par place « r,c ». Jusqu'en 2.179.0 la liste existait deux fois (colonnes, rangées)
+// et les mêmes structures manquaient aux deux : AESH, places exclues du QCM, ordres
+// de ramassage, AESH des instantanés.
+// ─────────────────────────────────────────────────────────────────────────────
+function salleState() {
+  return {
+    eleves: { e1: { id: 'e1', nom: 'A', prenom: 'a', classe_id: 'A' }, e2: { id: 'e2', nom: 'B', prenom: 'b', classe_id: 'A' } },
+    classes: { A: { id: 'A', nom: 'A', eleves: ['e1', 'e2'], activeRoom: 's1', rooms: { s1: {
+      seating: { '0,0': 'e1', '1,2': 'e2' }, groupes: { '0,0': 1 }, posTagId: { '1,0': 't1' },
+      ipads: { '0,0': 4 }, ipads_g1: { '1,0': 1 }, ipads_g2: { '0,0': 2 }, ipads_g3: { '1,0': 3 },
+      ipadsByPool: { p1: { ce: { '0,0': 9 }, g1: { '1,0': 8 }, g2: { '0,0': 7 }, g3: { '1,0': 6 } } },
+      allowedFor: { e1: ['0,0', '1,0'], e2: ['2,0'] },
+      aeshCount: 2, aeshSeating: { 0: '0,1', 1: '2,0' }, aeshLinks: { 0: ['e1'] },
+    } } } },
+    salles: { s1: { nom: 'S', rows: 3, cols: 3, positions_vides: ['2,2', '0,0'], qcmExcluded: ['1,0', '2,1'],
+      ilots: { i1: { cells: ['0,0', '0,1'] }, i2: { cells: ['2,0'] } },
+      collectPatterns: [{ id: 'p', nom: 'Serpent', order: ['0,0', '0,1', '0,2', '1,2', '1,1', '1,0', '2,0'] }] } },
+    snapshots: { n1: { id: 'n1', type: 'positions', classId: 'A', salleId: 's1',
+      data: { seating: { '0,0': 'e1', '2,0': 'e2' }, aeshCount: 1, aeshSeating: { 0: '1,0' }, aeshLinks: {} } } },
+    movedHighlights: { A: { s1: { keys: ['0,0', '1,2'], ts: 1 } } },
+  };
+}
+// Toutes les chaînes « r,c » (clés ET valeurs) de ce qui dépend de la salle s1.
+function placeKeys() {
+  const roots = get(`[S.salles.s1, Object.values(S.classes).map(c => c.rooms && c.rooms.s1), ` +
+    `Object.values(S.snapshots || {}).filter(n => n && n.salleId === 's1'), Object.values(S.movedHighlights || {}).map(b => b && b.s1)]`);
+  const out = [];
+  (function walk(v) {
+    if (typeof v === 'string') { if (/^\d+,\d+$/.test(v)) out.push(v); return; }
+    if (!v || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v) && /^\d+,\d+$/.test(k)) out.push(k); walk(x); }
+  })(roots);
+  return out;
+}
+
+test('Redimensionner une salle : une colonne de plus décale TOUT, AESH, QCM et ordres de ramassage compris', () => {
+  setState(salleState());
+  ev(`S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+  const room = get(`S.classes.A.rooms.s1`), salle = get(`S.salles.s1`), snap = get(`S.snapshots.n1.data`);
+  assert.deepEqual(room.seating, { '0,1': 'e1', '1,3': 'e2' });
+  assert.deepEqual(room.aeshSeating, { 0: '0,2', 1: '2,1' }, 'les AESH suivent leurs voisins');
+  assert.deepEqual(room.aeshLinks, { 0: ['e1'] }, 'les liens AESH → élèves ne sont pas des places');
+  assert.deepEqual(room.allowedFor, { e1: ['0,1', '1,1'], e2: ['2,1'] });
+  assert.deepEqual(room.ipadsByPool.p1, { ce: { '0,1': 9 }, g1: { '1,1': 8 }, g2: { '0,1': 7 }, g3: { '1,1': 6 } });
+  assert.deepEqual(salle.positions_vides, ['2,3', '0,1']);
+  assert.deepEqual(salle.qcmExcluded, ['1,1', '2,2'], 'les places exclues du QCM suivent');
+  assert.deepEqual(salle.collectPatterns[0].order, ['0,1', '0,2', '0,3', '1,3', '1,2', '1,1', '2,1'], "l'ordre de ramassage suit");
+  assert.deepEqual(snap.seating, { '0,1': 'e1', '2,1': 'e2' });
+  assert.deepEqual(snap.aeshSeating, { 0: '1,1' }, "l'AESH d'un instantané suit le plan de l'instantané");
+  assert.deepEqual(get(`S.movedHighlights.A.s1.keys`), ['0,1', '1,3']);
+});
+
+test('Redimensionner une salle : colonnes et rangées retirées emportent leurs occupants, AESH rendues aux non placés', () => {
+  setState(salleState());
+  ev(`S.salles.s1.cols = 2; _shiftSalleColumns('s1', -1, 2);`);
+  let room = get(`S.classes.A.rooms.s1`), salle = get(`S.salles.s1`);
+  assert.deepEqual(room.seating, { '1,1': 'e2' });
+  assert.deepEqual(room.aeshSeating, { 0: '0,0' }, "l'AESH de la colonne retirée n'a plus de place (plus de clé fantôme)");
+  assert.deepEqual(room.allowedFor, {}, 'un élève sans place autorisée restante perd sa contrainte');
+  assert.deepEqual(salle.qcmExcluded, ['2,0']);
+  assert.deepEqual(Object.keys(salle.ilots), ['i1'], "l'îlot vidé disparaît");
+  assert.deepEqual(salle.ilots.i1.cells, ['0,0']);
+  assert.deepEqual(salle.collectPatterns[0].order, ['0,0', '0,1', '1,1', '1,0']);
+  assert.deepEqual(get(`S.snapshots.n1.data.aeshSeating`), {});
+
+  setState(salleState());
+  ev(`S.salles.s1.rows = 2; _truncateSalleRows('s1', 2);`);
+  room = get(`S.classes.A.rooms.s1`); salle = get(`S.salles.s1`);
+  assert.deepEqual(room.seating, { '0,0': 'e1', '1,2': 'e2' });
+  assert.deepEqual(room.aeshSeating, { 0: '0,1' }, "l'AESH de la rangée retirée n'a plus de place");
+  assert.deepEqual(room.allowedFor, { e1: ['0,0', '1,0'] });
+  assert.deepEqual(salle.positions_vides, ['0,0']);
+  assert.deepEqual(salle.qcmExcluded, ['1,0']);
+  assert.deepEqual(salle.collectPatterns[0].order, ['0,0', '0,1', '0,2', '1,2', '1,1', '1,0']);
+  assert.deepEqual(get(`S.snapshots.n1.data`).seating, { '0,0': 'e1' });
+  // Salle inconnue, décalage nul : rien ne bouge, rien ne plante
+  const avant = ev(`JSON.stringify(S)`);
+  ev(`_shiftSalleColumns('s1', 0, 3); _shiftSalleColumns('nope', 1, 4); _truncateSalleRows('nope', 1);`);
+  assert.equal(ev(`JSON.stringify(S)`), avant);
+});
+
+test('Redimensionner une salle : balayage — après +1 colonne, plus aucune place de la colonne 0 ne subsiste', () => {
+  setState(salleState());
+  assert.ok(placeKeys().some(k => k.endsWith(',0')), 'le jeu de départ doit porter des places en colonne 0');
+  ev(`S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+  const restes = placeKeys().filter(k => k.endsWith(',0'));
+  assert.deepEqual(restes, [], 'structure indexée par place oubliée par _remapSalleKeys : ajoute-la à cette fonction (colonnes ET rangées en héritent)');
+  // Méta-test : une structure que _remapSalleKeys ne connaît pas DOIT être vue par le balayage.
+  setState(salleState());
+  ev(`S.classes.A.rooms.s1.structureOubliee = { '1,0': 1 }; S.salles.s1.cols = 4; _shiftSalleColumns('s1', 1, 4);`);
+  assert.deepEqual(placeKeys().filter(k => k.endsWith(',0')), ['1,0'], 'le balayage ne voit plus un oubli : il ne prouve plus rien');
+});
+
+test('Annuler / Rétablir : une seule opération dans les deux sens (piles, horloge qui ne recule pas)', () => {
+  setState({ eleves: { e1: { id: 'e1', nom: 'Un', prenom: 'u' } }, classes: {}, salles: {}, clock: { autre: 7 } });
+  // Dernier test du fichier : l'habillage d'écran peut être neutralisé sans gêner personne.
+  ev(`closeCtxMenu=function(){}; _applyFeatureFlags=function(){}; updateUndoRedoUI=function(){};
+      _refreshOpenEvalModals=function(){}; _refreshOpenConsultModals=function(){};`);
+  const r = get(`(() => {
+    undoStack.length = 0; redoStack.length = 0;
+    undoStack.push(JSON.stringify(S)); S.eleves.e1.nom = 'Deux'; S.clock.autre = 9;
+    const log = [];
+    undoLast(); log.push(S.eleves.e1.nom, undoStack.length, redoStack.length, S.clock.autre);
+    redoLast(); log.push(S.eleves.e1.nom, undoStack.length, redoStack.length, S.clock.autre);
+    redoLast(); log.push(S.eleves.e1.nom, undoStack.length, redoStack.length);
+    return log;
+  })()`);
+  assert.deepEqual(r, ['Un', 0, 1, 9, 'Deux', 1, 0, 9, 'Deux', 1, 0], "le compteur d'un autre appareil ne recule ni à l'annulation ni au rétablissement");
 });

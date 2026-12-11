@@ -24,6 +24,9 @@
           node outils/empreinte-rendu.js --donnees /tmp/avant.json.donnees.json \
                --comparer /tmp/avant.json --sortie /tmp/apres.json
         → code de sortie 0 si tout est identique, 1 sinon (états différents listés).
+        Une région qui ne diffère que par des ESPACES entre balises (indentation d'un
+        gabarit déplacé dans une fonction commune) est signalée à part, « ESPACES » :
+        sans effet entre deux blocs, à regarder de près entre deux éléments en ligne.
      3. Pour voir CE QUI diffère dans un état : relancer les deux versions avec
           --vider "fenetre:fiche,onglet:bilan" --dossier /tmp/vidage-avant   (puis -apres)
         et comparer les fichiers .html obtenus (un par état) avec diff.
@@ -39,6 +42,11 @@
      --vider <liste>       états dont on veut le document complet ('*' = tous)
      --dossier <dossier>   où écrire ces documents (défaut : <sortie>.vidage)
      --sans-impressions    saute les impressions (plus rapide)
+     --renommer <liste>    noms renommés par la réécriture, « ancien=nouveau,… » : remplacés
+                           dans le document avant l'empreinte. À passer aux DEUX mesures
+                           (référence et version réécrite) — sert quand deux fonctions
+                           jumelles n'en font plus qu'une et que leur nom figure dans un
+                           attribut onclick. La liste dit exactement ce qu'on a accepté.
      --chrome <chemin>     exécutable du navigateur
 
    ⚠️ Deux exécutions de la MÊME version doivent donner les mêmes empreintes : le
@@ -65,6 +73,8 @@ const OPT = {
   dossier: arg('dossier', null),
   impressions: !arg('sans-impressions', false),
   chrome: arg('chrome', null),
+  // « ancien=nouveau,… » → [[ancien, nouveau], …] ; un nom est un identifiant, rien d'autre.
+  renommer: String(arg('renommer', '') === true ? '' : arg('renommer', '')).split(',').map(x => x.trim().split('=')).filter(x => x.length === 2 && /^[\w$]+$/.test(x[0]) && /^[\w$]+$/.test(x[1])),
 };
 // Instant figé : un mardi de novembre à 10 h 20, en plein créneau de cours, loin de toute
 // bascule (minuit, changement de créneau, vacances).
@@ -124,6 +134,8 @@ const MESURE = `(() => {
   const empreinte = s => fnv(s, 2166136261) + fnv(s, 0x9747b28c);
   const vus = Object.create(null);
   const VIDER = ${JSON.stringify(OPT.vider === true ? '*' : (OPT.vider || ''))};
+  const RENOMMER = ${JSON.stringify(Object.fromEntries(OPT.renommer))};
+  const RENOMMER_RE = Object.keys(RENOMMER).length ? new RegExp('(?<![\\\\w$])(?:' + Object.keys(RENOMMER).join('|') + ')(?![\\\\w$])', 'g') : /(?!)/g;
   const aVider = cle => VIDER === '*' || (VIDER && VIDER.split(',').some(v => cle === v.trim() || cle.startsWith(v.trim() + '#')));
   // Ce qui varie tout seul, sans rapport avec le code mesuré :
   //  • le message éphémère #toast (son minuteur vit sa vie pendant le parcours) ;
@@ -134,7 +146,11 @@ const MESURE = `(() => {
     .replace(/<div id="toast"[^>]*>[\\s\\S]*?<\\/div>/, '<div id="toast"></div>')
     .replace(/<style id="__notrans">[\\s\\S]*?<\\/style>/g, '')
     .replace(/blob:https?:\\/\\/[^"'\\s)]+/g, 'blob:X')
-    .replace(/127\\.0\\.0\\.1:\\d+/g, '127.0.0.1:PORT');
+    .replace(/127\\.0\\.0\\.1:\\d+/g, '127.0.0.1:PORT')
+    .replace(RENOMMER_RE, m => RENOMMER[m]);
+  // Le même document sans les espaces ENTRE balises ni les suites d'espaces : sert à
+  // reconnaître une différence de simple indentation (cf. « ESPACES » dans le rapport).
+  const sansEspaces = html => html.replace(/>\\s+/g, '>').replace(/\\s+</g, '<').replace(/\\s+/g, ' ');
   // Le document SANS ses <script> : le code de la page est dans <body>, et le compter ferait
   // différer tous les états à la moindre ligne de code changée (c'est justement ce qu'on réécrit).
   // Les gabarits embarqués (<script type="text/plain">) ont leur propre empreinte, cf. __empFin.
@@ -146,26 +162,26 @@ const MESURE = `(() => {
   // différence est ainsi signalée à l'état où elle APPARAÎT, avec la région fautive, au
   // lieu de faire différer tous les états suivants (un onglet masqué reste dans le document).
   // Une région = un enfant de <body> ; un gros conteneur est redécoupé en ses enfants.
-  const regions = () => { const out = new Map();
+  const regions = () => { const out = new Map(), esp = new Map();
     const voir = (el, cle, prof) => { const h = normaliser(el.outerHTML);
       if (prof < 3 && h.length > 40000 && el.children.length >= 2 && !el.classList.contains('mo')) {
         out.set(cle + '@', empreinte(el.cloneNode(false).outerHTML + '|' + el.children.length));
         const n = Object.create(null);
         for (const c of el.children) { if (c.tagName === 'SCRIPT') continue; let k = c.id ? '#' + c.id : c.tagName.toLowerCase() + (c.classList[0] ? '.' + c.classList[0] : ''); n[k] = (n[k] || 0) + 1; if (n[k] > 1) k += '~' + n[k]; voir(c, cle + '>' + k, prof + 1); }
-      } else out.set(cle, empreinte(h)); };
+      } else { out.set(cle, empreinte(h)); esp.set(cle, empreinte(sansEspaces(h))); } };
     const n = Object.create(null);
     for (const c of document.body.children) { if (c.tagName === 'SCRIPT') continue; let k = c.id ? '#' + c.id : c.tagName.toLowerCase() + (c.classList[0] ? '.' + c.classList[0] : ''); n[k] = (n[k] || 0) + 1; if (n[k] > 1) k += '~' + n[k]; voir(c, k, 0); }
-    return out; };
+    out.esp = esp; return out; };
   let avant = new Map();
   window.__EMP = { etats: [] };
   window.__auditHook = (genre, nom) => {
     let cle = genre + ':' + nom; vus[cle] = (vus[cle] || 0) + 1; if (vus[cle] > 1) cle += '#' + vus[cle];
-    const reg = regions(), ch = champs(), tl = toiles(); const d = {};
-    for (const [k, h] of reg) if (avant.get(k) !== h) d[k] = h;
+    const reg = regions(), ch = champs(), tl = toiles(); const d = {}, e = {};
+    for (const [k, h] of reg) if (avant.get(k) !== h) { d[k] = h; if (reg.esp.has(k)) e[k] = reg.esp.get(k); }
     for (const k of avant.keys()) if (!reg.has(k)) d[k] = 'disparue';
     avant = reg;
     const ouvertes = [...document.querySelectorAll('.mo.on')].map(m => m.id).join(',');
-    window.__EMP.etats.push({ cle, regions: d, champs: empreinte(ch), toiles: empreinte(tl), titre: document.title, ouvertes, externes: window.__empExternes.length });
+    window.__EMP.etats.push({ cle, regions: d, espaces: e, champs: empreinte(ch), toiles: empreinte(tl), titre: document.title, ouvertes, externes: window.__empExternes.length });
     if (aVider(cle) && typeof window.__empVider === 'function') window.__empVider(JSON.stringify({ cle, html: normaliser(corps()), champs: ch, toiles: tl }));
   };
   window.__empFin = () => {
@@ -306,7 +322,12 @@ function comparer(ref, cur) {
     if (!c) { lignes.push('ABSENT   ' + cle); continue; }
     const quoi = ['champs', 'toiles', 'titre', 'ouvertes', 'externes'].filter(k => r[k] !== c[k]);
     const reg = [...new Set([...Object.keys(r.regions), ...Object.keys(c.regions)])].filter(k => r.regions[k] !== c.regions[k]);
-    if (quoi.length || reg.length) lignes.push('DIFFÈRE  ' + cle + (reg.length ? '  régions : ' + reg.slice(0, 6).join(' , ') + (reg.length > 6 ? ' … (' + reg.length + ')' : '') : '') + (quoi.length ? '  + ' + quoi.join(', ') : '')); }
+    // Même contenu aux espaces entre balises près : signalé à part.
+    const esp = reg.filter(k => r.espaces && c.espaces && r.espaces[k] && r.espaces[k] === c.espaces[k]);
+    const vrai = reg.filter(k => !esp.includes(k));
+    const liste = l => l.slice(0, 6).join(' , ') + (l.length > 6 ? ' … (' + l.length + ')' : '');
+    if (quoi.length || vrai.length) lignes.push('DIFFÈRE  ' + cle + (vrai.length ? '  régions : ' + liste(vrai) : '') + (quoi.length ? '  + ' + quoi.join(', ') : ''));
+    else if (esp.length) lignes.push('ESPACES  ' + cle + '  régions : ' + liste(esp)); }
   for (const cle of C.keys()) if (!R.has(cle)) lignes.push('NOUVEAU  ' + cle);
   for (const [id, h] of Object.entries(ref.gabarits || {})) if ((cur.gabarits || {})[id] !== h) lignes.push('GABARIT  le contenu embarqué « ' + id + ' » a changé');
   if (JSON.stringify(ref.externes || []) !== JSON.stringify(cur.externes || [])) lignes.push('EXTERNES les liens externes demandés diffèrent');
@@ -330,6 +351,8 @@ if (require.main === module) (async () => {
   if (!OPT.comparer) return;
   const diff = comparer(JSON.parse(fs.readFileSync(OPT.comparer, 'utf8')), cur);
   if (!diff.length) { console.log('✅ IDENTIQUE à la référence : ' + cur.etats.length + ' états, données comprises.'); return; }
-  console.log('❌ ' + diff.length + ' différence(s) :'); diff.slice(0, 80).forEach(l => console.log('  ' + l));
+  const esp = diff.filter(l => l.startsWith('ESPACES')), vrai = diff.filter(l => !l.startsWith('ESPACES'));
+  if (!vrai.length) { console.log('🟡 IDENTIQUE aux espaces entre balises près (' + esp.length + ' état(s)) :'); esp.slice(0, 40).forEach(l => console.log('  ' + l)); return; }
+  console.log('❌ ' + vrai.length + ' différence(s)' + (esp.length ? ' (+ ' + esp.length + ' d\'espaces seulement)' : '') + ' :'); vrai.slice(0, 80).forEach(l => console.log('  ' + l)); esp.slice(0, 20).forEach(l => console.log('  ' + l));
   process.exitCode = 1;
 })().catch(e => { console.error('Échec : ' + e.message); process.exitCode = 2; });

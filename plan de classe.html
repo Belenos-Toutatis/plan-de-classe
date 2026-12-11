@@ -11040,6 +11040,28 @@ function dayKeyOf(d) {
   return ['sun','mon','tue','wed','thu','fri','sat'][d.getDay()];
 }
 
+// Clé de jour d'une date « AAAA-MM-JJ » — lue à midi, pour qu'aucun décalage horaire ne la
+// fasse glisser sur la veille.
+function dayKeyOfDate(dateStr) { return dayKeyOf(new Date(dateStr + 'T12:00:00')); }
+
+// Créneaux d'une salle (l'objet, pas son identifiant) le jour d'une date « AAAA-MM-JJ » : []
+// sans salle, sans date ou sans horaire ce jour-là. ⚠️ Lecture seule — contrairement à
+// getSalleSchedule, ne crée pas l'horaire par défaut d'une salle qui n'en a pas.
+function _slotsOnDate(salle, dateStr) {
+  if (!dateStr || !salle?.schedule) return [];
+  return salle.schedule[dayKeyOfDate(dateStr)] || [];
+}
+
+// <option> d'un <select> de créneau : le choix vide, puis les créneaux — forme longue
+// « M1 (08:00–08:55) », ou `court` : l'identifiant seul (colonnes étroites des tableurs).
+function _slotOptionsHTML(slots, selectedId, court) {
+  let html = court ? '<option value="">—</option>' : '<option value="">— Pendant la journée —</option>';
+  for (const s of slots) {
+    html += `<option value="${_esc(s.id)}"${s.id === selectedId ? ' selected' : ''}>${court ? _esc(s.id) : `${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})`}</option>`;
+  }
+  return html;
+}
+
 // Renvoie la liste des créneaux pour une salle un jour donné
 function getSalleSchedule(salleId, dayKey) {
   const s = S.salles?.[salleId];
@@ -13989,19 +14011,21 @@ function _refreshOpenConsultModals() {
   }
 }
 
-function undoLast() {
+// Annuler et Rétablir : la même opération dans les deux sens. `from` est la pile d'où sort
+// l'état à restaurer, `to` celle qui reçoit l'état courant.
+function _undoRedoStep(from, to, msgVide, msgFait) {
   closeCtxMenu();
   if (typeof _evalFlushUndo === 'function') _evalFlushUndo();
-  if (!undoStack.length) return toast('Rien à annuler.');
-  redoStack.push(JSON.stringify(S));
-  if (redoStack.length > MAX_UNDO) redoStack.shift();
+  if (!from.length) return toast(msgVide);
+  to.push(JSON.stringify(S));
+  if (to.length > MAX_UNDO) to.shift();
   const _preMy = (S.clock && S.clock[_DEVICE_ID]) || 0;
   const _preClock = { ...(S.clock || {}) };
-  S = JSON.parse(undoStack.pop());
+  S = JSON.parse(from.pop());
   applyAccessorsAll();
   if (!S.clock || typeof S.clock !== 'object') S.clock = {};
   _clockMergeMax(S.clock, _preClock);  // les compteurs des AUTRES appareils ne reculent jamais (sinon faux conflit après « Garder ma version »)
-  _clockBumpForward(_preMy);  // l'annulation est une nouvelle version (horloge en avant, jamais en arrière)
+  _clockBumpForward(_preMy);  // annuler ou rétablir est une nouvelle version (horloge en avant, jamais en arrière)
   _applyFeatureFlags();
   updateUndoRedoUI();
   save();
@@ -14011,33 +14035,10 @@ function undoLast() {
   if (at) renderTab(at.id.replace('tab-',''));
   _refreshOpenEvalModals();
   _refreshOpenConsultModals();
-  toast('✅ Annulation effectuée.');
+  toast(msgFait);
 }
-
-function redoLast() {
-  closeCtxMenu();
-  if (typeof _evalFlushUndo === 'function') _evalFlushUndo();
-  if (!redoStack.length) return toast('Rien à rétablir.');
-  undoStack.push(JSON.stringify(S));
-  if (undoStack.length > MAX_UNDO) undoStack.shift();
-  const _preMy = (S.clock && S.clock[_DEVICE_ID]) || 0;
-  const _preClock = { ...(S.clock || {}) };
-  S = JSON.parse(redoStack.pop());
-  applyAccessorsAll();
-  if (!S.clock || typeof S.clock !== 'object') S.clock = {};
-  _clockMergeMax(S.clock, _preClock);  // les compteurs des AUTRES appareils ne reculent jamais
-  _clockBumpForward(_preMy);  // refaire = nouvelle version (horloge en avant)
-  _applyFeatureFlags();
-  updateUndoRedoUI();
-  save();
-  refreshSelector();
-  if (typeof _reu !== 'undefined') _reu.focused = null;   // cf. undoLast
-  const at = document.querySelector('.tab.on');
-  if (at) renderTab(at.id.replace('tab-',''));
-  _refreshOpenEvalModals();
-  _refreshOpenConsultModals();
-  toast('↪ Action rétablie.');
-}
+function undoLast() { return _undoRedoStep(undoStack, redoStack, 'Rien à annuler.', '✅ Annulation effectuée.'); }
+function redoLast() { return _undoRedoStep(redoStack, undoStack, 'Rien à rétablir.', '↪ Action rétablie.'); }
 
 // ═══════════════════════════════════════════════════════════
 // STATUTS ÉLÈVE — répartis en 2 groupes d'exclusivité INDÉPENDANTS :
@@ -15037,19 +15038,19 @@ function markReminderDone(rid) {
     label: rem.label || '',
     addedTs: rem.ts || null, // date à laquelle le rappel avait été ajouté
   });
+  _reminderRemove(s, idx, `✓ Rappel terminé (archivé dans l'historique)`, `✓ Tous les rappels traités (archivés dans l'historique)`);
+}
+
+// Retire le rappel n° idx de l'élève, enregistre et rafraîchit. S'il n'en reste aucun, la
+// fenêtre se ferme d'elle-même — il n'y a plus rien à y faire (`msgDernier`, sinon `msg`).
+function _reminderRemove(s, idx, msg, msgDernier) {
   s.reminders.splice(idx, 1);
   save();
-  if (typeof renderTeacherGrid === 'function') renderTeacherGrid();
-  if (typeof renderStudents === 'function') renderStudents();
-  // S'il ne reste plus aucun rappel actif, on ferme automatiquement la modale —
-  // l'utilisateur n'a plus rien à y faire ici.
-  if (!s.reminders.length) {
-    closeMod2('mreminders');
-    toast(`✓ Tous les rappels traités (archivés dans l'historique)`);
-  } else {
-    renderRemindersModal();
-    toast(`✓ Rappel terminé (archivé dans l'historique)`);
-  }
+  renderTeacherGrid();
+  renderStudents();
+  if (!s.reminders.length) closeMod2('mreminders');
+  else renderRemindersModal();
+  toast(s.reminders.length ? msg : (msgDernier || msg));
 }
 
 // Supprime définitivement un rappel (pour les rappels créés par erreur).
@@ -15067,17 +15068,7 @@ function deleteReminder(rid) {
     message: `Supprimer définitivement ce rappel ?\n\n"${rem.label}"\n\n⚠️ Aucune trace dans l'historique. Pour conserver la trace, utiliser plutôt "✓ Fait".\n\nAnnulable via Ctrl+Z.`,
     onOk: () => {
       pushUndo();
-      s.reminders.splice(idx, 1);
-      save();
-      if (typeof renderTeacherGrid === 'function') renderTeacherGrid();
-      if (typeof renderStudents === 'function') renderStudents();
-      if (!s.reminders.length) {
-        closeMod2('mreminders');
-        toast(`🗑 Rappel supprimé`);
-      } else {
-        renderRemindersModal();
-        toast(`🗑 Rappel supprimé`);
-      }
+      _reminderRemove(s, idx, `🗑 Rappel supprimé`);
     },
   });
 }
@@ -16862,30 +16853,32 @@ document.addEventListener('keydown', e => {
 //
 // Phase 1 (tier1) : sièges prioritaires, rangée 0→N-1
 // Phase 2 (tier2) : gaps, rangée 0→N-1 (comblés en dernier)
+// Pour chaque rangée d'une salle, ses suites de tables VOISINES (colonnes consécutives, sans
+// place vide entre elles), dans l'ordre où le prof les voit (colonne la plus haute d'abord).
+// Rend [[suite, suite…], …] — une suite = [{ k: 'r,c', c }, …].
+function _seatRunsByRow(rows, cols, posVides) {
+  const vides = new Set(posVides || []);
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    const runs = [];
+    let run = [];
+    for (let c = cols - 1; c >= 0; c--) {
+      const k = `${r},${c}`;
+      if (vides.has(k)) continue;
+      if (!run.length || run[run.length - 1].c - c === 1) run.push({ k, c });
+      else { runs.push(run); run = [{ k, c }]; }
+    }
+    if (run.length) runs.push(run);
+    out.push(runs);
+  }
+  return out;
+}
+
 function getPlacementOrder(cls) {
-  const rows = cls.configuration.rows || 4;
-  const cols = cls.configuration.cols || 10;
   const tier1 = [];
   const tier2 = [];
 
-  for (let r = 0; r < rows; r++) {
-    // Positions dispo en ordre visuel prof (c=cols-1→0)
-    const rowPos = [];
-    for (let c = cols - 1; c >= 0; c--) {
-      const k = `${r},${c}`;
-      if (!cls.configuration.positions_vides.includes(k))
-        rowPos.push({ k, c });
-    }
-
-    // Découper en runs de colonnes consécutives
-    const runs = [];
-    let run = [];
-    for (const p of rowPos) {
-      if (!run.length || run[run.length-1].c - p.c === 1) run.push(p);
-      else { runs.push(run); run = [p]; }
-    }
-    if (run.length) runs.push(run);
-
+  for (const runs of _seatRunsByRow(cls.configuration.rows || 4, cls.configuration.cols || 10, cls.configuration.positions_vides)) {
     for (const r_ of runs) {
       const n = r_.length;
       let gapSet;
@@ -28550,148 +28543,104 @@ function copyMondayToWeekdays() {
   });
 }
 
-// Décale les keys 'r,c' de toutes les structures liées à une salle d'un delta de colonnes.
-// Utilisé quand on ajoute/supprime des colonnes : comme Plan Prof affiche col 0 à droite,
-// l'utilisateur attend que les ajouts/suppressions se fassent à droite visuellement → on
-// décale donc toutes les keys par +delta pour garder le contenu existant à la même position
-// visuelle. Les keys qui sortent des bornes [0..newCols) sont supprimées.
-function _shiftSalleColumns(salleId, delta, newCols) {
-  if (!delta) return;
+// Applique `remap(clé) → nouvelle clé, ou null pour la retirer` à TOUT ce qui, pour une salle,
+// est indexé par place « r,c » : la salle (places vides, îlots, places exclues du QCM, ordres de
+// ramassage), les classes qui l'occupent (plan, groupes, tags de place, tablettes, places
+// autorisées, places des AESH), le surlignage des déplacés et les instantanés de positions.
+// ⚠️ Source unique : toute nouvelle structure indexée par place s'ajoute ICI — décalage de
+// colonnes et réduction de rangées en héritent ensemble (un test balaie ce qui reste).
+// Jusqu'en 2.179.0 la liste existait en deux exemplaires, et les mêmes quatre structures
+// manquaient aux deux : places des AESH (du plan et des instantanés), places exclues du QCM,
+// ordres de ramassage — elles restaient sur place pendant que tout le reste glissait.
+// Non touchés, exprès : les plans figés des appels et des évaluations (S.seatingSnapshots),
+// photos d'époque rangées par empreinte de leur contenu.
+function _remapSalleKeys(salleId, remap) {
   const salle = S.salles?.[salleId];
   if (!salle) return;
-  const inRangeC = (c) => c >= 0 && c < newCols;
-  const shiftArr = (arr) => {
-    if (!Array.isArray(arr)) return arr;
-    return arr.map(k => {
-      const [r, c] = k.split(',').map(Number);
-      const nc = c + delta;
-      return inRangeC(nc) ? `${r},${nc}` : null;
-    }).filter(Boolean);
-  };
-  const shiftMap = (map) => {
-    if (!map || typeof map !== 'object') return map || {};
+  const arr = (a) => Array.isArray(a) ? a.map(remap).filter(Boolean) : a;
+  const map = (m) => {
+    if (!m || typeof m !== 'object') return m || {};
     const out = {};
-    for (const [k, v] of Object.entries(map)) {
-      const [r, c] = k.split(',').map(Number);
-      const nc = c + delta;
-      if (inRangeC(nc)) out[`${r},${nc}`] = v;
-    }
+    for (const [k, v] of Object.entries(m)) { const nk = remap(k); if (nk) out[nk] = v; }
     return out;
   };
-  // Données salle
-  salle.positions_vides = shiftArr(salle.positions_vides);
-  if (salle.ilots) {
-    for (const ilot of Object.values(salle.ilots)) {
-      ilot.cells = shiftArr(ilot.cells);
+  // { n° d'AESH: place } — la place est la VALEUR ; une place retirée rend l'AESH aux non placés
+  const aesh = (m) => {
+    if (!m || typeof m !== 'object') return;
+    for (const [idx, k] of Object.entries(m)) {
+      const nk = typeof k === 'string' ? remap(k) : null;
+      if (nk) m[idx] = nk; else delete m[idx];
     }
-    // Auto-supprime les îlots devenus vides après shift
+  };
+  // Données de la salle
+  salle.positions_vides = arr(salle.positions_vides);
+  if (Array.isArray(salle.qcmExcluded)) salle.qcmExcluded = arr(salle.qcmExcluded);
+  for (const pat of (Array.isArray(salle.collectPatterns) ? salle.collectPatterns : [])) {
+    if (pat && Array.isArray(pat.order)) pat.order = arr(pat.order);
+  }
+  if (salle.ilots) {
+    for (const ilot of Object.values(salle.ilots)) ilot.cells = arr(ilot.cells);
+    // Les îlots devenus vides disparaissent
     for (const [id, ilot] of Object.entries(salle.ilots)) {
       if (!ilot.cells || !ilot.cells.length) delete salle.ilots[id];
     }
   }
-  // Données par classe (room)
+  // Données de chaque classe dans cette salle
   Object.values(S.classes || {}).forEach(cls => {
     const room = cls.rooms?.[salleId];
     if (!room) return;
-    if (room.seating)    room.seating    = shiftMap(room.seating);
-    if (room.groupes)    room.groupes    = shiftMap(room.groupes);
-    if (room.posTagId)   room.posTagId   = shiftMap(room.posTagId);
-    if (room.ipads)      room.ipads      = shiftMap(room.ipads);
-    if (room.ipads_g1)   room.ipads_g1   = shiftMap(room.ipads_g1);
-    if (room.ipads_g2)   room.ipads_g2   = shiftMap(room.ipads_g2);
-    if (room.ipads_g3)   room.ipads_g3   = shiftMap(room.ipads_g3);
+    for (const f of ['seating', 'groupes', 'posTagId', 'ipads', 'ipads_g1', 'ipads_g2', 'ipads_g3']) {
+      if (room[f]) room[f] = map(room[f]);
+    }
     if (room.ipadsByPool) {
       for (const pool of Object.values(room.ipadsByPool)) {
-        if (pool.ce) pool.ce = shiftMap(pool.ce);
-        if (pool.g1) pool.g1 = shiftMap(pool.g1);
-        if (pool.g2) pool.g2 = shiftMap(pool.g2);
-        if (pool.g3) pool.g3 = shiftMap(pool.g3);
+        for (const f of ['ce', 'g1', 'g2', 'g3']) if (pool[f]) pool[f] = map(pool[f]);
       }
     }
     if (room.allowedFor) {
       for (const sid of Object.keys(room.allowedFor)) {
-        room.allowedFor[sid] = shiftArr(room.allowedFor[sid]);
+        room.allowedFor[sid] = arr(room.allowedFor[sid]);
         if (!room.allowedFor[sid] || !room.allowedFor[sid].length) delete room.allowedFor[sid];
       }
     }
+    aesh(room.aeshSeating);
   });
-  // Surlignage rose persistant
+  // Surlignage rose persistant des déplacés
   if (S.movedHighlights) {
     for (const classBucket of Object.values(S.movedHighlights)) {
-      if (classBucket && classBucket[salleId]) {
-        classBucket[salleId].keys = shiftArr(classBucket[salleId].keys);
-      }
+      if (classBucket && classBucket[salleId]) classBucket[salleId].keys = arr(classBucket[salleId].keys);
     }
   }
-  // Snapshots de positions stockés (S.snapshots[id].data.seating) liés à cette salle
+  // Instantanés de positions de cette salle
   if (S.snapshots) {
     for (const snap of Object.values(S.snapshots)) {
-      if (snap?.type === 'positions' && snap.salleId === salleId && snap.data?.seating) {
-        snap.data.seating = shiftMap(snap.data.seating);
+      if (snap?.type === 'positions' && snap.salleId === salleId && snap.data) {
+        if (snap.data.seating) snap.data.seating = map(snap.data.seating);
+        aesh(snap.data.aeshSeating);
       }
     }
   }
 }
 
-// Décale uniquement vers le bas les keys dont la rangée est ≥ newRows (truncate).
-// Utilisé quand on RÉDUIT le nombre de rangées : on garde seulement r < newRows.
-function _truncateSalleRows(salleId, newRows) {
-  const salle = S.salles?.[salleId];
-  if (!salle) return;
-  const inRangeR = (r) => r >= 0 && r < newRows;
-  const filterArr = (arr) => Array.isArray(arr) ? arr.filter(k => inRangeR(+k.split(',')[0])) : arr;
-  const filterMap = (map) => {
-    if (!map || typeof map !== 'object') return map || {};
-    const out = {};
-    for (const [k, v] of Object.entries(map)) {
-      if (inRangeR(+k.split(',')[0])) out[k] = v;
-    }
-    return out;
-  };
-  salle.positions_vides = filterArr(salle.positions_vides);
-  if (salle.ilots) {
-    for (const ilot of Object.values(salle.ilots)) ilot.cells = filterArr(ilot.cells);
-    for (const [id, ilot] of Object.entries(salle.ilots)) {
-      if (!ilot.cells || !ilot.cells.length) delete salle.ilots[id];
-    }
-  }
-  Object.values(S.classes || {}).forEach(cls => {
-    const room = cls.rooms?.[salleId];
-    if (!room) return;
-    if (room.seating)    room.seating    = filterMap(room.seating);
-    if (room.groupes)    room.groupes    = filterMap(room.groupes);
-    if (room.posTagId)   room.posTagId   = filterMap(room.posTagId);
-    if (room.ipads)      room.ipads      = filterMap(room.ipads);
-    if (room.ipads_g1)   room.ipads_g1   = filterMap(room.ipads_g1);
-    if (room.ipads_g2)   room.ipads_g2   = filterMap(room.ipads_g2);
-    if (room.ipads_g3)   room.ipads_g3   = filterMap(room.ipads_g3);
-    if (room.ipadsByPool) {
-      for (const pool of Object.values(room.ipadsByPool)) {
-        if (pool.ce) pool.ce = filterMap(pool.ce);
-        if (pool.g1) pool.g1 = filterMap(pool.g1);
-        if (pool.g2) pool.g2 = filterMap(pool.g2);
-        if (pool.g3) pool.g3 = filterMap(pool.g3);
-      }
-    }
-    if (room.allowedFor) {
-      for (const sid of Object.keys(room.allowedFor)) {
-        room.allowedFor[sid] = filterArr(room.allowedFor[sid]);
-        if (!room.allowedFor[sid] || !room.allowedFor[sid].length) delete room.allowedFor[sid];
-      }
-    }
+// Décale les colonnes de `delta`. Utilisé quand on ajoute ou retire des colonnes : comme le
+// Plan Prof affiche la colonne 0 à droite, l'utilisateur attend que l'ajout ou le retrait se
+// fasse à droite à l'écran → toutes les clés sont décalées de +delta pour que le contenu reste
+// au même endroit. Les clés qui sortent de [0..newCols) sont retirées.
+function _shiftSalleColumns(salleId, delta, newCols) {
+  if (!delta) return;
+  _remapSalleKeys(salleId, k => {
+    const [r, c] = k.split(',').map(Number);
+    const nc = c + delta;
+    return (nc >= 0 && nc < newCols) ? `${r},${nc}` : null;
   });
-  if (S.movedHighlights) {
-    for (const classBucket of Object.values(S.movedHighlights)) {
-      if (classBucket && classBucket[salleId]) classBucket[salleId].keys = filterArr(classBucket[salleId].keys);
-    }
-  }
-  if (S.snapshots) {
-    for (const snap of Object.values(S.snapshots)) {
-      if (snap?.type === 'positions' && snap.salleId === salleId && snap.data?.seating) {
-        snap.data.seating = filterMap(snap.data.seating);
-      }
-    }
-  }
+}
+
+// Réduction du nombre de rangées : ne garde que les places dont la rangée est < newRows.
+function _truncateSalleRows(salleId, newRows) {
+  _remapSalleKeys(salleId, k => {
+    const r = +k.split(',')[0];
+    return (r >= 0 && r < newRows) ? k : null;
+  });
 }
 
 function setCfgDimensions() {
@@ -28816,27 +28765,19 @@ function _toggleNTRaw(salle, key) {
 // Sinon, calcule dynamiquement depuis les no-tables (même algo qu'autoGroupConfig).
 function getEffectiveGroupes(cls) {
   if (cls.groupes && Object.keys(cls.groupes).length > 0) return cls.groupes;
-  const rows = cls.configuration.rows || 4;
-  const cols = cls.configuration.cols || 10;
+  return _autoGroupMap(cls.configuration.rows || 4, cls.configuration.cols || 10, cls.configuration.positions_vides);
+}
+
+// Groupes G1 / G2 déduits des places vides : dans chaque rangée, les suites de tables voisines
+// alternent 1, 2, 1… — et la première suite alterne d'une rangée à l'autre (damier).
+function _autoGroupMap(rows, cols, posVides) {
   const grps = {};
-  for (let r = 0; r < rows; r++) {
-    const avail = [];
-    for (let c = cols - 1; c >= 0; c--) {
-      const k = `${r},${c}`;
-      if (!cls.configuration.positions_vides.includes(k)) avail.push({k, c});
-    }
-    const runs = [];
-    let run = [];
-    for (const p of avail) {
-      if (!run.length || run[run.length-1].c - p.c === 1) run.push(p);
-      else { runs.push(run); run = [p]; }
-    }
-    if (run.length) runs.push(run);
+  _seatRunsByRow(rows, cols, posVides).forEach((runs, r) => {
     runs.forEach((run, i) => {
       const g = ((r + i) % 2 === 0) ? 1 : 2;
       run.forEach(p => { grps[p.k] = g; });
     });
-  }
+  });
   return grps;
 }
 
@@ -28853,29 +28794,7 @@ function autoGroupConfig() {
     onOk: () => {
       pushUndo();
       if (!room.groupes) room.groupes = {};
-
-      const rows = salle.rows || 4;
-      const cols = salle.cols || 10;
-      const posVides = salle.positions_vides || [];
-      for (let r = 0; r < rows; r++) {
-        const avail = [];
-        for (let c = cols - 1; c >= 0; c--) {
-          const k = `${r},${c}`;
-          if (!posVides.includes(k)) avail.push({k, c});
-        }
-        const runs = [];
-        let run = [];
-        for (const p of avail) {
-          if (!run.length || run[run.length-1].c - p.c === 1) run.push(p);
-          else { runs.push(run); run = [p]; }
-        }
-        if (run.length) runs.push(run);
-        runs.forEach((run, i) => {
-          const g = ((r + i) % 2 === 0) ? 1 : 2;
-          run.forEach(p => { room.groupes[p.k] = g; });
-        });
-      }
-
+      Object.assign(room.groupes, _autoGroupMap(salle.rows || 4, salle.cols || 10, salle.positions_vides));
       save();
       renderConfigGrid();
       toast('✅ Groupes G1/G2 calculés automatiquement.');
@@ -32900,7 +32819,7 @@ function setIprintHoraire(h) { iprintState.horaire = (iprintState.horaire === h)
 function _iprintSlots() {
   const salleId = document.getElementById('iprint-salle')?.value || '';
   const dv = document.getElementById('iprint-date')?.value || todayKey();
-  const day = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(dv + 'T12:00:00').getDay()];
+  const day = dayKeyOfDate(dv);
   const sid = salleId || Object.keys(S.salles || {})[0];
   return { slots: sid ? getSalleSchedule(sid, day) : [], day, dv };
 }
@@ -36109,318 +36028,163 @@ function printClassesBilan() {
   setTimeout(() => { window.print(); document.title = _ot; pa.style.display = 'none'; }, 200);
 }
 
-// Imprime un plan vide pour la salle affichée dans Config Salle (sans dépendance à une classe).
-// Utile pour imprimer une feuille vierge à distribuer ou pour préparer la disposition d'une salle.
-function doPrintEmptyConfigSalle() {
-  const sid = cfgSelectedSalle;
-  const salle = sid ? S.salles?.[sid] : null;
-  if (!salle) return toast('⚠️ Aucune salle sélectionnée dans Config Salle.', 'warn');
-
-  const date  = new Date().toLocaleDateString('fr-FR');
-  const prows = salle.rows || 4;
-  const pcols = salle.cols || 10;
-  const posVides = new Set(salle.positions_vides || []);
-
-  // Vue prof (vue depuis le fond de la salle vers le tableau) :
-  // - rangée du fond (r = rows-1) en HAUT
-  // - rangée avant (r = 0) en BAS, juste au-dessus du bandeau TABLEAU
-  // - colonnes : c = cols-1 → 0 (siège n°1 à gauche, comme à l'écran)
-  // Cohérent avec doPrint('t') et l'affichage de Config Salle.
-  const aisleRows = _aisleRowsSet(salle);
-  let cells = '';
-  for (let r = prows - 1; r >= 0; r--) {
-    const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
-    for (let c = pcols - 1; c >= 0; c--) {
-      const key = `${r},${c}`;
-      const nt  = posVides.has(key);
-      const cl = (nt ? 'pcell nt' : 'pcell pe') + aisleCls;
-      cells += `<div class="${cl}"></div>`;
-    }
-  }
-
-  const pa = document.getElementById('pa');
-  const rowsTpl = _gridRowsTemplate(salle, 'desc');
-  pa.innerHTML = `
+// ─── Impressions du plan : une page, une grille, un lancement ──────────────────────
+// Page imprimée d'un plan : titre à gauche et date à droite, la grille, et le bandeau TABLEAU
+// en haut (`board` = 'top' : vue élève) ou en bas ('bottom' : vue prof). `after` : ce qui suit
+// la page (table des tablettes). ⚠️ Couleurs LITTÉRALES : le papier est toujours blanc.
+function _printPlanPageHTML(titre, pcols, rowsTpl, cells, board, after) {
+  const tableau = (marge) => `<div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-${marge}:5px">🖥 TABLEAU</div>`;
+  return `
     <div style="font-family:Arial,sans-serif;padding:8mm">
       <div class="plan-page">
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-          <h1 style="font-size:14pt;margin:0">${_escAttr(salle.nom || 'Salle')} — Plan vide</h1>
-          <span style="font-size:9pt;color:#56697f">${date}</span>
+          <h1 style="font-size:14pt;margin:0">${titre}</h1>
+          <span style="font-size:9pt;color:#56697f">${new Date().toLocaleDateString('fr-FR')}</span>
         </div>
+        ${board === 'top' ? tableau('bottom') : ''}
         <div class="pgrid" style="grid-template-columns:repeat(${pcols},1fr);grid-template-rows:${rowsTpl}">${cells}</div>
-        <div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-top:5px">🖥 TABLEAU</div>
+        ${board === 'bottom' ? tableau('top') : ''}
       </div>
-    </div>`;
+      ${after || ''}
+    </div>
+  `;
+}
+
+// Les cases de la grille, dans l'ordre de la page. `desc` (tableau EN BAS, vue prof) : rangée
+// du fond en haut, siège n° 1 à gauche comme à l'écran. Sinon (tableau EN HAUT, vue élève) :
+// rangée avant en haut. `cell(clé, classeAllée)` rend le HTML d'une case.
+function _printGridCellsHTML(rows, cols, desc, aisleRows, cell) {
+  let cells = '';
+  for (let i = 0; i < rows; i++) {
+    const r = desc ? rows - 1 - i : i;
+    const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
+    for (let j = 0; j < cols; j++) cells += cell(`${r},${desc ? cols - 1 - j : j}`, aisleCls);
+  }
+  return cells;
+}
+
+// Affiche le document dans la zone d'impression et lance l'impression en paysage ; au retour,
+// rend l'écran. `roomId()` est lu au moment d'imprimer (la salle dont on mémorise le format).
+function _printPlanLaunch(html, docTitle, roomId) {
+  const pa = document.getElementById('pa');
+  pa.innerHTML = html;
   pa.style.display = 'block';
-  const _ot = document.title;
-  document.title = `Plan vide - ${salle.nom || 'salle'}`;
+  const titreEcran = document.title;
+  document.title = docTitle;
   _applyPrintColorMode();
   setTimeout(async () => {
-    await _doPrintWithOverflowCheck(pa, 'landscape', '8mm', cfgSelectedSalle);
-    document.title = _ot;
+    await _doPrintWithOverflowCheck(pa, 'landscape', '8mm', roomId());
+    document.title = titreEcran;
     pa.style.display = 'none';
     pa.classList.remove('plan-print-compress', 'plan-print-extend', 'plan-print-a3p');
   }, 200);
 }
 
+// Plan vide de la salle affichée dans Config Salle (sans classe) : une feuille vierge à
+// distribuer, ou pour préparer la disposition. Vue prof, comme doPrint('t') et Config Salle.
+function doPrintEmptyConfigSalle() {
+  const salle = cfgSelectedSalle ? S.salles?.[cfgSelectedSalle] : null;
+  if (!salle) return toast('⚠️ Aucune salle sélectionnée dans Config Salle.', 'warn');
+  const pcols = salle.cols || 10;
+  const posVides = new Set(salle.positions_vides || []);
+  const cells = _printGridCellsHTML(salle.rows || 4, pcols, true, _aisleRowsSet(salle),
+    (key, aisleCls) => `<div class="${(posVides.has(key) ? 'pcell nt' : 'pcell pe') + aisleCls}"></div>`);
+  _printPlanLaunch(_printPlanPageHTML(`${_escAttr(salle.nom || 'Salle')} — Plan vide`, pcols, _gridRowsTemplate(salle, 'desc'), cells, 'bottom'),
+    `Plan vide - ${salle.nom || 'salle'}`, () => cfgSelectedSalle);
+}
+
+// Titre d'une page de plan : « 6A · Salle 102 — … »
+function _printPlanTitle(cls, quoi) {
+  return `${_escAttr(cls.nom)}${cls.configuration.salle ? ' · ' + _escAttr(cls.configuration.salle) : ''} — ${quoi}`;
+}
+
+// Plan vide de la classe (vue élève) : cases à remplir à la main par les élèves.
 function doPrintEmpty() {
   const cls = getCls();
   if (!cls) return toast('⚠️ Sélectionne une classe.', 'warn');
-  if (!cls.activeRoom || !S.salles?.[cls.activeRoom]) return toast('⚠️ Aucune salle active.', 'warn');
-
-  const date  = new Date().toLocaleDateString('fr-FR');
-  const prows = cls.configuration.rows || 4;
+  const salle = cls.activeRoom ? S.salles?.[cls.activeRoom] : null;
+  if (!salle) return toast('⚠️ Aucune salle active.', 'warn');
   const pcols = cls.configuration.cols || 10;
+  const cells = _printGridCellsHTML(cls.configuration.rows || 4, pcols, false, _aisleRowsSet(salle),
+    (key, aisleCls) => `<div class="${(cls.configuration.positions_vides.includes(key) ? 'pcell nt' : 'pcell pe') + aisleCls}"></div>`);
+  _printPlanLaunch(_printPlanPageHTML(_printPlanTitle(cls, 'Plan vide'), pcols, _gridRowsTemplate(salle, 'asc'), cells, 'top'),
+    `Plan vide - ${cls.nom}`, () => getCls()?.activeRoom);
+}
 
-  const aisleRows = _aisleRowsSet(S.salles?.[cls.activeRoom]);
-  let cells = '';
-  for (let r = 0; r < prows; r++) {
-    const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
-    for (let c = 0; c < pcols; c++) {
-      const key = `${r},${c}`;
-      const nt  = cls.configuration.positions_vides.includes(key);
-      // Cellules vides à remplir manuellement par les élèves (nom/prénom). Hauteur augmentée.
-      const cl = (nt ? 'pcell nt' : 'pcell pe') + aisleCls;
-      cells += `<div class="${cl}"></div>`;
-    }
+// Page « Plan — Professeur » ('t') ou « Plan — Élèves » ('s') d'une classe dans sa salle
+// affichée. `gf` : filtre de groupe (0 = classe entière) — tablettes du groupe, AESH absente
+// d'une séance de groupe où aucun de ses élèves n'est. `quoi` : la fin du titre, si elle diffère.
+function _printPlanClassPageHTML(cls, mode, gf, quoi) {
+  const prof = mode === 't';
+  const pcols = cls.configuration.cols || 10;
+  // AESH de la salle affichée : place → n° d'AESH, et élève → n° de l'AESH qui l'accompagne (🤝)
+  const room = activeRoomData(cls);
+  const aeshSeating = (room && room.aeshSeating) || {};
+  const aeshLinks   = (room && room.aeshLinks)   || {};
+  const aeshTotal   = (room && room.aeshCount)   || 0;
+  const aeshAtKey = {};
+  for (const idxStr of Object.keys(aeshSeating)) {
+    if (parseInt(idxStr,10) < aeshTotal && aeshSeating[idxStr]) aeshAtKey[aeshSeating[idxStr]] = parseInt(idxStr, 10);
   }
-
-  const pa = document.getElementById('pa');
-  const rowsTpl = _gridRowsTemplate(S.salles?.[cls.activeRoom], 'asc');
-  pa.innerHTML = `
-    <div style="font-family:Arial,sans-serif;padding:8mm">
-      <div class="plan-page">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-          <h1 style="font-size:14pt;margin:0">${_escAttr(cls.nom)}${cls.configuration.salle ? ' · ' + _escAttr(cls.configuration.salle) : ''} — Plan vide</h1>
-          <span style="font-size:9pt;color:#56697f">${date}</span>
-        </div>
-        <div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-bottom:5px">🖥 TABLEAU</div>
-        <div class="pgrid" style="grid-template-columns:repeat(${pcols},1fr);grid-template-rows:${rowsTpl}">${cells}</div>
-      </div>
-    </div>`;
-  pa.style.display = 'block';
-  const _ot = document.title;
-  document.title = `Plan vide - ${cls.nom}`;
-  _applyPrintColorMode();
-  setTimeout(async () => {
-    await _doPrintWithOverflowCheck(pa, 'landscape', '8mm', getCls()?.activeRoom);
-    document.title = _ot;
-    pa.style.display = 'none';
-    pa.classList.remove('plan-print-compress', 'plan-print-extend', 'plan-print-a3p');
-  }, 200);
+  const sidToAesh = {};
+  for (const idxStr of Object.keys(aeshLinks)) {
+    const idx = parseInt(idxStr, 10);
+    if (idx >= aeshTotal) continue;
+    for (const sid of (aeshLinks[idxStr] || [])) sidToAesh[sid] = idx;
+  }
+  const cells = _printGridCellsHTML(cls.configuration.rows || 4, pcols, prof, _aisleRowsSet(S.salles?.[cls.activeRoom]), (key, aisleCls) => {
+    const sid = cls.seating[key];
+    let   stu = sid ? S.eleves[sid] : null;
+    if (stu && !_stuActiveOn(stu)) stu = null; // parti/pas encore arrivé → place vide (idem buildCell)
+    const aeshHere = aeshAtKey[key];
+    // AESH non présente pour le filtre de groupe actif → case vide à l'impression
+    const aeshShown = (typeof aeshHere === 'number') && _aeshPresentForFilter(cls, aeshHere, gf);
+    let cl = 'pcell' + aisleCls, inner = '';
+    if (cls.configuration.positions_vides.includes(key)) { cl += ' nt'; }
+    else if (aeshShown) {
+      cl += ' aesh';
+      inner = prof
+        ? `<div style="font-size:1.4em">🧑‍🏫</div><div style="font-weight:700;color:#880e4f">${_escAttr(aeshLabel(aeshHere, aeshTotal, cls))}</div>`
+        : `<div class="pn" style="color:#880e4f">${_escAttr(aeshLabel(aeshHere, aeshTotal, cls))}</div>`;
+    }
+    else if (stu && !prof) { cl += ' oc sv'; inner = `<div class="pn">${_escName(getDisplayName(cls, sid))}</div>`; }
+    else if (stu) {
+      cl += ' oc';
+      const seatG = (cls.groupes || {})[key] || 0;
+      if (seatG === 1) cl += ' cg1';
+      else if (seatG === 2) cl += ' cg2';
+      else if (seatG === 3) cl += ' cg3';
+      const stuG = _grp(stu, cls);
+      const ipad = ipadGet(cls, key, gf);
+      const aeshLink = sidToAesh[stu.id];
+      const aeshBadge = (typeof aeshLink === 'number')
+        ? `<span class="pinc" style="background:#c2185b;color:#fff;border-radius:3px;padding:0 4px;font-size:.7em;font-weight:700">🤝 ${_escAttr(aeshLabel(aeshLink, aeshTotal, cls))}</span>`
+        : '';
+      inner = `${stuG ? `<span class="pgb g${stuG}">G${stuG}</span>` : ''}
+                   ${aeshBadge}
+                   <div class="pn${_delegueNameCls(stu)}">${_escName(stu.prenom)}<br>${_escName(stu.nom)}</div>
+                   ${ipad && _featureEnabled('tablettes') ? `<div class="pi">Tab. ${ipad}${gf ? ' '+ipadModeLabel(gf) : ''}</div>` : ''}
+                   <div style="display:flex;gap:2px;justify-content:center;margin-top:2px">
+                     <span class="pinc" style="background:${oubliColor(stu.oublis)};border-radius:3px;padding:0 3px;font-size:.75em">📦 ${stu.oublis}</span>
+                     <span class="pinc" style="background:${oubliColor(stu.non_travail)};border-radius:3px;padding:0 3px;font-size:.75em">📝 ${stu.non_travail}</span>
+                   </div>`;
+    }
+    return `<div class="${cl}">${inner}</div>`;
+  });
+  return _printPlanPageHTML(_printPlanTitle(cls, quoi || (prof ? 'Plan — Professeur' : 'Plan — Élèves')), pcols,
+    _gridRowsTemplate(S.salles?.[cls.activeRoom], prof ? 'desc' : 'asc'), cells, prof ? 'bottom' : 'top',
+    (prof && _featureEnabled('tablettes')) ? buildIpadTable(cls, pcols) : '');
 }
 
 function doPrint(mode) {  // 't'=teacher, 's'=student
   const cls = getCls();
   if (!cls) return toast('⚠️ Sélectionne une classe.', 'warn');
-
-  const date  = new Date().toLocaleDateString('fr-FR');
-  const title = mode==='t' ? 'Plan — Professeur' : 'Plan — Élèves';
-  const prows = cls.configuration.rows || 4;
-  const pcols = cls.configuration.cols || 10;
-  const cc    = pcols;
-
-  // Vue prof : tableau EN BAS → rangée du fond en haut, rangée avant en bas
-  //            c = pcols-1 → 0  (siège 1 à gauche, comme à l'écran)
-  // Vue élève : tableau EN HAUT → rangée avant en haut (r=0 first)
-  //            c = 0 → pcols-1
-  const aisleRows = _aisleRowsSet(S.salles?.[cls.activeRoom]);
-  // AESH (Phase 1) : récupère les placements pour la salle active
-  const _roomP = activeRoomData(cls);
-  const _aeshSeating = (_roomP && _roomP.aeshSeating) || {};
-  const _aeshLinks   = (_roomP && _roomP.aeshLinks)   || {};
-  const _aeshTotal   = (_roomP && _roomP.aeshCount)   || 0;
-  // Map key → idx pour lookup rapide
-  const _aeshAtKeyMap = {};
-  for (const idxStr of Object.keys(_aeshSeating)) {
-    if (parseInt(idxStr,10) < _aeshTotal && _aeshSeating[idxStr]) _aeshAtKeyMap[_aeshSeating[idxStr]] = parseInt(idxStr, 10);
-  }
-  // Map sid → idx AESH (pour le badge 🤝)
-  const _sidToAeshIdx = {};
-  for (const idxStr of Object.keys(_aeshLinks)) {
-    const idx = parseInt(idxStr, 10);
-    if (idx >= _aeshTotal) continue;
-    for (const sid of (_aeshLinks[idxStr] || [])) _sidToAeshIdx[sid] = idx;
-  }
-  let cells = '';
-  if (mode === 't') {
-    for (let r = prows - 1; r >= 0; r--) {
-      const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
-      for (let c = pcols - 1; c >= 0; c--) {
-        const key = `${r},${c}`;
-        const nt   = cls.configuration.positions_vides.includes(key);
-        const sid   = cls.seating[key];
-        let   stu   = sid ? S.eleves[sid] : null;
-        if (stu && !_stuActiveOn(stu)) stu = null; // parti/pas encore arrivé → place vide (idem buildCell)
-        const ipad  = ipadGet(cls, key, groupFilter);
-        const seatG = (cls.groupes || {})[key] || 0;
-        const aeshIdxHere = _aeshAtKeyMap[key];
-        // Phase 4 : AESH non présente pour le filtre groupe actif → cellule vide à l'impression
-        const _aeshPrintGhost = (typeof aeshIdxHere === 'number') && !_aeshPresentForFilter(cls, aeshIdxHere, groupFilter);
-        let cl = 'pcell' + aisleCls, inner = '';
-        if (nt) { cl += ' nt'; }
-        else if (typeof aeshIdxHere === 'number' && !_aeshPrintGhost) {
-          cl += ' aesh';
-          inner = `<div style="font-size:1.4em">🧑‍🏫</div><div style="font-weight:700;color:#880e4f">${_escAttr(aeshLabel(aeshIdxHere, _aeshTotal))}</div>`;
-        }
-        else if (stu) {
-          cl += ' oc';
-          if (seatG === 1) cl += ' cg1';
-          else if (seatG === 2) cl += ' cg2';
-          else if (seatG === 3) cl += ' cg3';
-          const stuG = _grp(stu);
-          const aeshIdxLink = _sidToAeshIdx[stu.id];
-          const aeshBadge = (typeof aeshIdxLink === 'number')
-            ? `<span class="pinc" style="background:#c2185b;color:#fff;border-radius:3px;padding:0 4px;font-size:.7em;font-weight:700">🤝 ${_escAttr(aeshLabel(aeshIdxLink, _aeshTotal))}</span>`
-            : '';
-          inner = `${stuG ? `<span class="pgb g${stuG}">G${stuG}</span>` : ''}
-                   ${aeshBadge}
-                   <div class="pn${_delegueNameCls(stu)}">${_escName(stu.prenom)}<br>${_escName(stu.nom)}</div>
-                   ${ipad && _featureEnabled('tablettes') ? `<div class="pi">Tab. ${ipad}${groupFilter ? ' '+ipadModeLabel(groupFilter) : ''}</div>` : ''}
-                   <div style="display:flex;gap:2px;justify-content:center;margin-top:2px">
-                     <span class="pinc" style="background:${oubliColor(stu.oublis)};border-radius:3px;padding:0 3px;font-size:.75em">📦 ${stu.oublis}</span>
-                     <span class="pinc" style="background:${oubliColor(stu.non_travail)};border-radius:3px;padding:0 3px;font-size:.75em">📝 ${stu.non_travail}</span>
-                   </div>`;
-        }
-        cells += `<div class="${cl}">${inner}</div>`;
-      }
-    }
-  } else {
-    for (let r = 0; r < prows; r++) {
-      const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
-      for (let c = 0; c < pcols; c++) {
-        const key = `${r},${c}`;
-        const nt  = cls.configuration.positions_vides.includes(key);
-        const sid = cls.seating[key];
-        let   stu = sid ? S.eleves[sid] : null;
-        if (stu && !_stuActiveOn(stu)) stu = null; // parti/pas encore arrivé → place vide (idem buildCell)
-        const aeshIdxHere = _aeshAtKeyMap[key];
-        // Phase 4 : AESH non présente pour le filtre groupe actif → cellule vide à l'impression
-        const _aeshPrintGhost = (typeof aeshIdxHere === 'number') && !_aeshPresentForFilter(cls, aeshIdxHere, groupFilter);
-        let cl = 'pcell' + aisleCls, inner = '';
-        if (nt) { cl += ' nt'; }
-        else if (typeof aeshIdxHere === 'number' && !_aeshPrintGhost) {
-          cl += ' aesh';
-          inner = `<div class="pn" style="color:#880e4f">${_escAttr(aeshLabel(aeshIdxHere, _aeshTotal))}</div>`;
-        }
-        else if (stu) { cl += ' oc sv'; inner = `<div class="pn">${_escName(getDisplayName(cls, sid))}</div>`; }
-        cells += `<div class="${cl}">${inner}</div>`;
-      }
-    }
-  }
-
-  const boardTop = mode === 's'
-    ? `<div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-bottom:5px">🖥 TABLEAU</div>`
-    : '';
-  const boardBot = mode === 't'
-    ? `<div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-top:5px">🖥 TABLEAU</div>`
-    : '';
-  const ipadTable = (mode === 't' && _featureEnabled('tablettes')) ? buildIpadTable(cls, cc) : '';
-
-  const pa = document.getElementById('pa');
-  const rowsTpl = _gridRowsTemplate(S.salles?.[cls.activeRoom], mode === 't' ? 'desc' : 'asc');
-  pa.innerHTML = `
-    <div style="font-family:Arial,sans-serif;padding:8mm">
-      <div class="plan-page">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-          <h1 style="font-size:14pt;margin:0">${_escAttr(cls.nom)}${cls.configuration.salle ? ' · ' + _escAttr(cls.configuration.salle) : ''} — ${title}</h1>
-          <span style="font-size:9pt;color:#56697f">${date}</span>
-        </div>
-        ${boardTop}
-        <div class="pgrid" style="grid-template-columns:repeat(${pcols},1fr);grid-template-rows:${rowsTpl}">${cells}</div>
-        ${boardBot}
-      </div>
-      ${ipadTable}
-    </div>
-  `;
-  pa.style.display = 'block';
-  const _ot1 = document.title;
-  document.title = `Plan de classe - ${cls.nom} (${mode === 't' ? 'Prof' : 'Élève'})`;
-  _applyPrintColorMode();
-  setTimeout(async () => {
-    await _doPrintWithOverflowCheck(pa, 'landscape', '8mm', getCls()?.activeRoom);
-    document.title = _ot1;
-    pa.style.display = 'none';
-    pa.classList.remove('plan-print-compress', 'plan-print-extend', 'plan-print-a3p');
-  }, 200);
+  _printPlanLaunch(_printPlanClassPageHTML(cls, mode, groupFilter),
+    `Plan de classe - ${cls.nom} (${mode === 't' ? 'Prof' : 'Élève'})`, () => getCls()?.activeRoom);
 }
 
-// Génère le HTML d'une page prof (grille + iPads) pour une classe donnée
-function buildTeacherPageHTML(cls) {
-  const prows = cls.configuration.rows || 4;
-  const pcols = cls.configuration.cols || 10;
-  const cc    = pcols;
-  const date  = new Date().toLocaleDateString('fr-FR');
-  const aisleRows = _aisleRowsSet(S.salles?.[cls.activeRoom]);
-  // AESH (Phase 1) — placements et liaisons pour la salle active de cette classe
-  const _roomP = activeRoomData(cls);
-  const _aeshSeating = (_roomP && _roomP.aeshSeating) || {};
-  const _aeshLinks   = (_roomP && _roomP.aeshLinks)   || {};
-  const _aeshTotal   = (_roomP && _roomP.aeshCount)   || 0;
-  const _aeshAtKeyMap = {};
-  for (const idxStr of Object.keys(_aeshSeating)) {
-    if (parseInt(idxStr,10) < _aeshTotal && _aeshSeating[idxStr]) _aeshAtKeyMap[_aeshSeating[idxStr]] = parseInt(idxStr, 10);
-  }
-  const _sidToAeshIdx = {};
-  for (const idxStr of Object.keys(_aeshLinks)) {
-    const idx = parseInt(idxStr, 10);
-    if (idx >= _aeshTotal) continue;
-    for (const sid of (_aeshLinks[idxStr] || [])) _sidToAeshIdx[sid] = idx;
-  }
-  let cells = '';
-  for (let r = prows - 1; r >= 0; r--) {
-    const aisleCls = aisleRows.has(r) ? ' aisle-row' : '';
-    for (let c = pcols - 1; c >= 0; c--) {
-      const key = `${r},${c}`;
-      const nt   = cls.configuration.positions_vides.includes(key);
-      const sid   = cls.seating[key];
-      let   stu   = sid ? S.eleves[sid] : null;
-      if (stu && !_stuActiveOn(stu)) stu = null; // parti/pas encore arrivé → place vide (idem buildCell)
-      const ipad  = ipadGet(cls, key, 0); // all-classes print always shows CE iPads
-      const seatG = (cls.groupes || {})[key] || 0;
-      const aeshIdxHere = _aeshAtKeyMap[key];
-      let cl = 'pcell' + aisleCls, inner = '';
-      if (nt) { cl += ' nt'; }
-      else if (typeof aeshIdxHere === 'number') {
-        cl += ' aesh';
-        inner = `<div style="font-size:1.4em">🧑‍🏫</div><div style="font-weight:700;color:#880e4f">${_escAttr(aeshLabel(aeshIdxHere, _aeshTotal, cls))}</div>`;
-      }
-      else if (stu) {
-        cl += ' oc';
-        if (seatG === 1) cl += ' cg1';
-        else if (seatG === 2) cl += ' cg2';
-        else if (seatG === 3) cl += ' cg3';
-        const stuG = _grp(stu, cls);
-        const aeshIdxLink = _sidToAeshIdx[stu.id];
-        const aeshBadge = (typeof aeshIdxLink === 'number')
-          ? `<span class="pinc" style="background:#c2185b;color:#fff;border-radius:3px;padding:0 4px;font-size:.7em;font-weight:700">🤝 ${_escAttr(aeshLabel(aeshIdxLink, _aeshTotal, cls))}</span>`
-          : '';
-        inner = `${stuG ? `<span class="pgb g${stuG}">G${stuG}</span>` : ''}
-                 ${aeshBadge}
-                 <div class="pn${_delegueNameCls(stu)}">${_escName(stu.prenom)}<br>${_escName(stu.nom)}</div>
-                 ${ipad && _featureEnabled('tablettes') ? `<div class="pi">Tab. ${ipad}</div>` : ''}
-                 <div style="display:flex;gap:2px;justify-content:center;margin-top:2px">
-                   <span class="pinc" style="background:${oubliColor(stu.oublis)};border-radius:3px;padding:0 3px;font-size:.75em">📦 ${stu.oublis}</span>
-                   <span class="pinc" style="background:${oubliColor(stu.non_travail)};border-radius:3px;padding:0 3px;font-size:.75em">📝 ${stu.non_travail}</span>
-                 </div>`;
-      }
-      cells += `<div class="${cl}">${inner}</div>`;
-    }
-  }
-  const rowsTpl = _gridRowsTemplate(S.salles?.[cls.activeRoom], 'desc');
-  return `
-    <div style="font-family:Arial,sans-serif;padding:8mm">
-      <div class="plan-page">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-          <h1 style="font-size:14pt;margin:0">${_escAttr(cls.nom)}${cls.configuration.salle ? ' · ' + _escAttr(cls.configuration.salle) : ''} — Plan Professeur</h1>
-          <span style="font-size:9pt;color:#56697f">${date}</span>
-        </div>
-        <div class="pgrid" style="grid-template-columns:repeat(${pcols},1fr);grid-template-rows:${rowsTpl}">${cells}</div>
-        <div style="text-align:center;background:#333;color:#fff;padding:3px 0;font-size:9pt;margin-top:5px">🖥 TABLEAU</div>
-      </div>
-      ${_featureEnabled('tablettes') ? buildIpadTable(cls, cc) : ''}
-    </div>`;
-}
+// Page prof (grille + tablettes) d'une classe, classe entière — « Imprimer toutes les classes ».
+function buildTeacherPageHTML(cls) { return _printPlanClassPageHTML(cls, 't', 0, 'Plan Professeur'); }
 
 // Récapitulatif iPads — table unique avec colonnes CE / G1 / G2 / G3
 function buildIpadTable(cls, cc) {
@@ -36558,8 +36322,6 @@ function printAllClasses(selection) {
   }
   if (!selection.length) return toast('⚠️ Aucun plan à imprimer.', 'warn');
 
-  const pa = document.getElementById('pa');
-
   // Construire une page par couple (classe, salle) sélectionné. On bascule temporairement
   // cls.activeRoom pour que les accesseurs (cls.configuration, cls.seating, etc.) renvoient
   // les données de la salle ciblée pendant la génération.
@@ -36577,19 +36339,9 @@ function printAllClasses(selection) {
 
   if (!pages.length) return toast('⚠️ Aucun plan valide à imprimer.', 'warn');
 
-  pa.innerHTML = pages.map((html, i) =>
+  _printPlanLaunch(pages.map((html, i) =>
     `<div style="${i > 0 ? 'page-break-before:always;break-before:page' : ''}">${html}</div>`
-  ).join('');
-  pa.style.display = 'block';
-  const _ot2 = document.title;
-  document.title = 'Plan de classe - Toutes les classes (Prof)';
-  _applyPrintColorMode();
-  setTimeout(async () => {
-    await _doPrintWithOverflowCheck(pa, 'landscape', '8mm', (selection.length === 1 ? selection[0].sid : null));
-    document.title = _ot2;
-    pa.style.display = 'none';
-    pa.classList.remove('plan-print-compress', 'plan-print-extend', 'plan-print-a3p');
-  }, 200);
+  ).join(''), 'Plan de classe - Toutes les classes (Prof)', () => (selection.length === 1 ? selection[0].sid : null));
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -49260,15 +49012,7 @@ function _evalNewOnClassChipToggle(checkbox) {
 function _evalNewClassRowHTML(c) {
   const date = _evalNewState.dates[c.id] || '';
   const slotId = _evalNewState.slotIds[c.id] || '';
-  const salle = S.salles?.[c.activeRoom];
-  let slotOpts = '<option value="">— Pendant la journée —</option>';
-  if (date && salle?.schedule) {
-    const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(date + 'T12:00:00').getDay()];
-    for (const s of (salle.schedule[day] || [])) {
-      const sel = (s.id === slotId) ? ' selected' : '';
-      slotOpts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-    }
-  }
+  const slotOpts = _slotOptionsHTML(_slotsOnDate(S.salles?.[c.activeRoom], date), slotId);
   // Mode auto = pas de date dans _evalNewState.dates[c.id] (la date sera dérivée
   // de la 1re mini-note ou passation ajoutée). Mode manuel = une date est posée.
   // Type C ET D : mode auto désactivé (une éval sommative se passe le jour J, pas
@@ -49328,19 +49072,10 @@ function _evalNewOnClassDateChange(inputEl) {
     `#meval-new-classes select[data-cid="${CSS.escape(cid)}"][data-field="slot"]`
   );
   if (slotSel) {
-    const c = S.classes?.[cid];
-    const salle = c ? S.salles?.[c.activeRoom] : null;
-    const day = v ? ['sun','mon','tue','wed','thu','fri','sat'][new Date(v + 'T12:00:00').getDay()] : null;
-    const slots = (day && salle?.schedule) ? (salle.schedule[day] || []) : [];
+    const slots = _slotsOnDate(S.salles?.[S.classes?.[cid]?.activeRoom], v);
     const cur = _evalNewState.slotIds[cid] || '';
-    const stillPresent = slots.some(s => s.id === cur);
-    let opts = '<option value="">— Pendant la journée —</option>';
-    for (const s of slots) {
-      const sel = (s.id === cur && stillPresent) ? ' selected' : '';
-      opts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-    }
-    slotSel.innerHTML = opts;
-    if (cur && !stillPresent) delete _evalNewState.slotIds[cid];
+    slotSel.innerHTML = _slotOptionsHTML(slots, cur);
+    if (cur && !slots.some(s => s.id === cur)) delete _evalNewState.slotIds[cid];
   }
 }
 
@@ -50111,7 +49846,7 @@ function _evalEditRenderClasses(ev) {
         ${autoCtl}
         <span style="font-size:.85em;color:var(--pencil)">⏰</span>
         <select data-cid="${_esc(c.id)}" data-field="slot" onchange="_evalEditPerClass(this)" aria-label="Créneau — ${_escAttr(c.nom)}" style="padding:3px 6px;font-size:.85em">
-          ${_evalEditSlotOpts(c, dateCur, slotCur)}
+          ${_clsSlotOptionsHTML(c, dateCur, slotCur)}
         </select>${_evalSkipPillHTML(ev, c.id, true)}`;
     }
     html += `</div>`;
@@ -50137,22 +49872,21 @@ function _evalEditRenderClasses(ev) {
   _evalEditAdjustGlobalDateVisibility(ev);
 }
 
-// Construit les options du <select> de créneau pour une classe + date donnée
-function _evalEditSlotOpts(cls, dateStr, slotIdCur) {
-  let html = '<option value="">— Pendant la journée —</option>';
-  if (!cls || !dateStr) return html;
-  const salle = S.salles?.[cls.activeRoom];
-  const schedule = salle?.schedule;
-  if (!schedule) return html;
-  const days = ['sun','mon','tue','wed','thu','fri','sat'];
-  const d = new Date(dateStr + 'T12:00:00');
-  const dayKey = days[d.getDay()];
-  const slots = schedule[dayKey] || [];
+// Ajoute les créneaux à un <select> déjà vidé, par le DOM (la sélection y est une PROPRIÉTÉ,
+// pas l'attribut `selected` que poserait _slotOptionsHTML).
+function _slotSelectAppend(sel, slots, cur) {
   for (const s of slots) {
-    const sel = (s.id === slotIdCur) ? ' selected' : '';
-    html += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = `${s.label || s.id} (${s.start}–${s.end})`;
+    if (s.id === cur) opt.selected = true;
+    sel.appendChild(opt);
   }
-  return html;
+}
+
+// Options du <select> de créneau pour une classe (sa salle affichée) et une date.
+function _clsSlotOptionsHTML(cls, dateStr, slotIdCur) {
+  return _slotOptionsHTML(_slotsOnDate(cls && S.salles?.[cls.activeRoom], dateStr), slotIdCur);
 }
 
 // Cache date/créneau globaux dans l'en-tête quand multi-classes (≥2 classes cochées)
@@ -50222,7 +49956,7 @@ function _evalEditPerClass(inputEl) {
     const cls = S.classes?.[cid];
     if (slotSel && cls) {
       const curSlot = _evalSlotIdFor(ev, cid);
-      slotSel.innerHTML = _evalEditSlotOpts(cls, inputEl.value, curSlot);
+      slotSel.innerHTML = _clsSlotOptionsHTML(cls, inputEl.value, curSlot);
     }
     // Bascule le hint "(auto)" en bouton "↻ Auto" pour cette classe
     _evalEditRefreshDateAutoCtl(ev, cid);
@@ -50273,7 +50007,7 @@ function _evalEditPerClassResetAuto(cid) {
   );
   const cls = S.classes?.[cid];
   if (slotSel && cls) {
-    slotSel.innerHTML = _evalEditSlotOpts(cls, _evalDateFor(ev, cid), _evalSlotIdFor(ev, cid));
+    slotSel.innerHTML = _clsSlotOptionsHTML(cls, _evalDateFor(ev, cid), _evalSlotIdFor(ev, cid));
   }
   _evalEditRefreshDateAutoCtl(ev, cid);
   toast('✓ Date repassée en mode automatique pour cette classe');
@@ -50383,21 +50117,7 @@ function _evalEditUpdateSlotOptions(preselect) {
   if (!ev || !dateStr) return;
   const cls = S.classes?.[_evalPrimaryAliveClassId(ev)];
   if (!cls) return;
-  const salle = S.salles?.[cls.activeRoom];
-  const schedule = salle?.schedule;
-  if (!schedule) return;
-  // Détermine le jour de la semaine
-  const days = ['sun','mon','tue','wed','thu','fri','sat'];
-  const d = new Date(dateStr + 'T12:00:00');
-  const dayKey = days[d.getDay()];
-  const slots = schedule[dayKey] || [];
-  for (const s of slots) {
-    const opt = document.createElement('option');
-    opt.value = s.id;
-    opt.textContent = `${s.label || s.id} (${s.start}–${s.end})`;
-    if (s.id === cur) opt.selected = true;
-    sel.appendChild(opt);
-  }
+  _slotSelectAppend(sel, _slotsOnDate(S.salles?.[cls.activeRoom], dateStr), cur);
 }
 
 function _evalEditToggleFacMode() {
@@ -51815,20 +51535,12 @@ function _evalTableurRenderClassPicker(ev, activeCls) {
   html += `<label style="font-size:.85em;color:var(--pencil)">📅 Date pour <strong>${_esc(activeCls.nom)}</strong> :</label>`;
   html += `<input type="date" id="meval-tableur-date-input" value="${_esc(dateCur)}" onchange="_evalTableurChangeDate(this.value)" style="padding:3px 6px;font-family:var(--font-mono);font-size:.88em">`;
   // Créneau (selon planning de la salle de la classe active)
-  const salle = S.salles?.[activeCls.activeRoom];
-  if (salle && dateCur) {
-    const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(dateCur + 'T12:00:00').getDay()];
-    const slots = salle.schedule?.[day] || [];
-    if (slots.length > 0) {
-      html += `<label style="font-size:.85em;color:var(--pencil)">⏰ Créneau :</label>`;
-      html += `<select id="meval-tableur-slot-select" onchange="_evalTableurChangeSlot(this.value)" style="padding:3px 6px;font-size:.85em">`;
-      html += `<option value="">— Pendant la journée —</option>`;
-      for (const s of slots) {
-        const sel = s.id === slotCur ? ' selected' : '';
-        html += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-      }
-      html += `</select>`;
-    }
+  const slots = _slotsOnDate(S.salles?.[activeCls.activeRoom], dateCur);
+  if (slots.length > 0) {
+    html += `<label style="font-size:.85em;color:var(--pencil)">⏰ Créneau :</label>`;
+    html += `<select id="meval-tableur-slot-select" onchange="_evalTableurChangeSlot(this.value)" style="padding:3px 6px;font-size:.85em">`;
+    html += _slotOptionsHTML(slots, slotCur);
+    html += `</select>`;
   }
   wrap.innerHTML = html;
 }
@@ -51859,18 +51571,7 @@ function _evalTableurChangeDate(date) {
   // clavier entre segments jour/mois/année dans certains navigateurs).
   const slotSel = document.getElementById('meval-tableur-slot-select');
   if (slotSel) {
-    const salle = S.salles?.[cls.activeRoom];
-    let opts = '<option value="">— Pendant la journée —</option>';
-    if (salle && date) {
-      const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(date + 'T12:00:00').getDay()];
-      const slots = salle.schedule?.[day] || [];
-      const curSlot = _evalSlotIdFor(ev, cls.id);
-      for (const s of slots) {
-        const sel = s.id === curSlot ? ' selected' : '';
-        opts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-      }
-    }
-    slotSel.innerHTML = opts;
+    slotSel.innerHTML = _slotOptionsHTML(_slotsOnDate(S.salles?.[cls.activeRoom], date), _evalSlotIdFor(ev, cls.id));
   }
 }
 
@@ -52522,15 +52223,7 @@ function _evalTableurRender() {
     const mnDate = _mnDateFor(mn, cls.id);
     const mnSlot = _mnSlotIdFor(mn, cls.id) || '';
     // Construit les options du select créneau selon la salle + date
-    const salle = S.salles?.[cls.activeRoom];
-    let slotOpts = '<option value="">—</option>';
-    if (mnDate && salle?.schedule) {
-      const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(mnDate + 'T12:00:00').getDay()];
-      for (const s of (salle.schedule[day] || [])) {
-        const sel = (s.id === mnSlot) ? ' selected' : '';
-        slotOpts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.id)}</option>`;
-      }
-    }
+    const slotOpts = _slotOptionsHTML(_slotsOnDate(S.salles?.[cls.activeRoom], mnDate), mnSlot, true);
     // Indicateur per-groupe : si des données per-groupe existent pour cette classe,
     // un petit pictogramme 👥 prévient que le clic droit donne accès aux détails.
     const hasPg = !!(mn.datesByGroup?.[cls.id] || mn.slotIdsByGroup?.[cls.id]);
@@ -55399,15 +55092,7 @@ function _evalTableurRenderB(ev, cls) {
               + `\nclic droit pour les autres options (descriptif, dates, compétences…)`;
     const isMulti = _evalClassIds(ev).length > 1;
     // Options du select créneau selon la salle/date de la classe active
-    const passSalle = S.salles?.[cls.activeRoom];
-    let passSlotOpts = '<option value="">—</option>';
-    if (passDate && passSalle?.schedule) {
-      const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(passDate + 'T12:00:00').getDay()];
-      for (const s of (passSalle.schedule[day] || [])) {
-        const sel = (s.id === passSlot) ? ' selected' : '';
-        passSlotOpts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.id)}</option>`;
-      }
-    }
+    const passSlotOpts = _slotOptionsHTML(_slotsOnDate(S.salles?.[cls.activeRoom], passDate), passSlot, true);
     const hasPg = !!(p.datesByGroup?.[cls.id] || p.slotIdsByGroup?.[cls.id]);
     const pgIcon = hasPg ? ` <span title="Cette passation a des dates/créneaux différents par groupe (G1/G2/G3) — clic droit pour voir/éditer" style="color:var(--danger-fg);cursor:context-menu">👥</span>` : '';
     html += `<th colspan="${nbComps}" oncontextmenu="event.preventDefault();_tableurPassContextMenu(event,'${_esc(p.id)}')" style="padding:2px 4px;border-bottom:1px solid var(--rule-line);text-align:center;font-family:var(--font-mono);font-weight:700;color:var(--ink-blue);background:var(--paper);cursor:context-menu;border-left:2px solid var(--ink-blue-soft)">
@@ -56610,18 +56295,10 @@ function _evalTableurEditPass(inputEl) {
         `#meval-tableur-tbl select[data-passid="${CSS.escape(pass.id)}"][data-field="slot"][data-classid="${CSS.escape(cid)}"]`
       );
       if (slotSel) {
-        const cls = S.classes?.[cid];
-        const salle = cls ? S.salles?.[cls.activeRoom] : null;
-        const day = d ? ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()] : null;
-        const slots = (day && salle?.schedule) ? (salle.schedule[day] || []) : [];
+        const slots = _slotsOnDate(S.salles?.[S.classes?.[cid]?.activeRoom], d);
         const cur = pass.slotIds?.[cid] || '';
         const stillPresent = slots.some(s => s.id === cur);
-        let opts = '<option value="">—</option>';
-        for (const s of slots) {
-          const sel = (s.id === cur && stillPresent) ? ' selected' : '';
-          opts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.id)}</option>`;
-        }
-        slotSel.innerHTML = opts;
+        slotSel.innerHTML = _slotOptionsHTML(slots, cur, true);
         if (cur && !stillPresent && pass.slotIds) {
           delete pass.slotIds[cid];
           if (Object.keys(pass.slotIds).length === 0) delete pass.slotIds;
@@ -56742,18 +56419,10 @@ function _tableurEditMn(inputEl) {
         `#meval-tableur-tbl select[data-mnid="${CSS.escape(mn.id)}"][data-field="slot"][data-classid="${CSS.escape(cid)}"]`
       );
       if (slotSel) {
-        const cls = S.classes?.[cid];
-        const salle = cls ? S.salles?.[cls.activeRoom] : null;
-        const day = d ? ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()] : null;
-        const slots = (day && salle?.schedule) ? (salle.schedule[day] || []) : [];
+        const slots = _slotsOnDate(S.salles?.[S.classes?.[cid]?.activeRoom], d);
         const cur = mn.slotIds?.[cid] || '';
         const stillPresent = slots.some(s => s.id === cur);
-        let opts = '<option value="">—</option>';
-        for (const s of slots) {
-          const sel = (s.id === cur && stillPresent) ? ' selected' : '';
-          opts += `<option value="${_esc(s.id)}"${sel}>${_esc(s.id)}</option>`;
-        }
-        slotSel.innerHTML = opts;
+        slotSel.innerHTML = _slotOptionsHTML(slots, cur, true);
         // Si le créneau enregistré n'existe plus pour cette nouvelle date, on le retire
         if (cur && !stillPresent && mn.slotIds) {
           delete mn.slotIds[cid];
@@ -56850,20 +56519,9 @@ function _tableurMnMenuRefreshSlots() {
   const ev = S.evaluations?.[evalId];
   const sel = document.getElementById('meval-mn-menu-slot');
   if (!sel || !ev) return;
-  const cur = sel.value;
-  let opts = '<option value="">— Pendant la journée —</option>';
   const cls = _evalTableurActiveCls(ev);
   const dateStr = document.getElementById('meval-mn-menu-date')?.value || '';
-  if (cls && dateStr) {
-    const salle = S.salles?.[cls.activeRoom];
-    const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(dateStr + 'T12:00:00').getDay()];
-    const slots = salle?.schedule?.[day] || [];
-    for (const s of slots) {
-      const selAttr = (s.id === cur) ? ' selected' : '';
-      opts += `<option value="${_esc(s.id)}"${selAttr}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-    }
-  }
-  sel.innerHTML = opts;
+  sel.innerHTML = _clsSlotOptionsHTML(cls, dateStr, sel.value);
   _slotPillsApply(sel.parentElement);
   // Rafraîchit aussi les sous-rows per-groupe si visibles (chaque rangée a son select)
   const pgRows = document.getElementById('meval-mn-menu-pergroup-rows');
@@ -56879,18 +56537,17 @@ function _tableurMnMenuTogglePerGroup() {
   if (cb.checked) _tableurMnMenuRenderPerGroupRows();
 }
 
-// Construit les lignes de saisie per-groupe (G1, G2, G3 si présents dans la classe).
-// Chaque ligne : libellé + input date + select slot. Pré-remplie depuis mn.datesByGroup
-// et mn.slotIdsByGroup pour la classe active.
-function _tableurMnMenuRenderPerGroupRows() {
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  const ev = S.evaluations?.[evalId];
-  const wrap = document.getElementById('meval-mn-menu-pergroup-rows');
+// Lignes « par groupe » (G1, G2, G3 présents dans la classe affichée) du menu d'une question
+// (`kind` = 'mn') ou d'une passation ('pass') : pastille du groupe, date, créneau — pré-remplies
+// depuis datesByGroup / slotIdsByGroup de l'objet pour cette classe.
+function _tableurPgRowsRender(kind) {
+  const ev = S.evaluations?.[document.getElementById('meval-tableur-evalid').value];
+  const wrap = document.getElementById(kind === 'mn' ? 'meval-mn-menu-pergroup-rows' : 'meval-pass-menu-pergroup-rows');
   if (!wrap || !ev) return;
-  const mnId = document.getElementById('meval-mn-menu-mnid').value;
-  const mn = ev.miniNotes?.find(m => m.id === mnId);
+  const subId = document.getElementById(kind === 'mn' ? 'meval-mn-menu-mnid' : 'meval-pass-new-passid').value;
+  const sub = (kind === 'mn' ? ev.miniNotes : ev.passations)?.find(x => x.id === subId);
   const cls = _evalTableurActiveCls(ev);
-  if (!mn || !cls) { wrap.innerHTML = ''; return; }
+  if (!sub || !cls) { wrap.innerHTML = ''; return; }
   // Détecte les groupes présents dans la classe
   const groupsInCls = new Set();
   for (const sid of (cls.eleves || [])) {
@@ -56902,51 +56559,33 @@ function _tableurMnMenuRenderPerGroupRows() {
   const salle = S.salles?.[cls.activeRoom];
   let html = '';
   for (const g of groups) {
-    const d = mn.datesByGroup?.[cls.id]?.[g] || '';
-    const s = mn.slotIdsByGroup?.[cls.id]?.[g] || '';
-    let slotOpts = '<option value="">— Pendant la journée —</option>';
-    if (d) {
-      const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()];
-      for (const slot of (salle?.schedule?.[day] || [])) {
-        const selA = (slot.id === s) ? ' selected' : '';
-        slotOpts += `<option value="${_esc(slot.id)}"${selA}>${_esc(slot.label || slot.id)} (${_esc(slot.start)}–${_esc(slot.end)})</option>`;
-      }
-    }
-    // Fond = le token de groupe (identique dans les deux themes), encre derivee par
-    // contraste : le #fff fige tombait a 3,15:1 sur le bleu et 2,85 sur l'orange.
+    const d = sub.datesByGroup?.[cls.id]?.[g] || '';
+    const slotOpts = _slotOptionsHTML(_slotsOnDate(salle, d), sub.slotIdsByGroup?.[cls.id]?.[g] || '');
+    // Fond = le token de groupe (identique dans les deux thèmes), encre dérivée par
+    // contraste : le #fff figé tombait à 3,15:1 sur le bleu et 2,85 sur l'orange.
     const gBg = (getComputedStyle(document.documentElement).getPropertyValue('--g' + g) || '').trim()
               || { 1: '#23689a', 2: '#bf4d00', 3: '#8e44ad' }[g];
     html += `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <strong style="display:inline-block;min-width:28px;padding:2px 6px;border-radius:10px;background:${gBg};color:${_contrastTextColor(gBg)};font-family:var(--font-mono);font-size:.82em;text-align:center">G${g}</strong>
-      <input type="date" data-pgg="${g}" data-pgfield="date" value="${_esc(d)}" onchange="_tableurMnMenuPgRefreshSlots(this)" style="padding:3px 6px;font-family:var(--font-mono);font-size:.88em">
+      <input type="date" data-pgg="${g}" data-pgfield="date" value="${_esc(d)}" onchange="_tableurPgRefreshSlots(this)" style="padding:3px 6px;font-family:var(--font-mono);font-size:.88em">
       <select data-pgg="${g}" data-pgfield="slot" class="slot-pills-src" style="padding:3px 6px;font-size:.88em">${slotOpts}</select>
     </div>`;
   }
   wrap.innerHTML = html;
   _slotPillsApply(wrap);
 }
+function _tableurMnMenuRenderPerGroupRows()   { _tableurPgRowsRender('mn'); }
+function _tableurPassMenuRenderPerGroupRows() { _tableurPgRowsRender('pass'); }
 
-// Quand la date d'une ligne per-groupe change, met à jour son select slot.
-function _tableurMnMenuPgRefreshSlots(inputEl) {
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  const ev = S.evaluations?.[evalId];
+// Quand la date d'une ligne par groupe change (question ou passation), refait la liste de
+// créneaux de cette ligne.
+function _tableurPgRefreshSlots(inputEl) {
+  const ev = S.evaluations?.[document.getElementById('meval-tableur-evalid').value];
   const cls = ev ? _evalTableurActiveCls(ev) : null;
   if (!cls) return;
-  const salle = S.salles?.[cls.activeRoom];
-  const g = inputEl.getAttribute('data-pgg');
-  const sel = inputEl.parentElement.querySelector(`select[data-pgg="${g}"]`);
+  const sel = inputEl.parentElement.querySelector(`select[data-pgg="${inputEl.getAttribute('data-pgg')}"]`);
   if (!sel) return;
-  const cur = sel.value;
-  let opts = '<option value="">— Pendant la journée —</option>';
-  const d = inputEl.value;
-  if (d) {
-    const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()];
-    for (const slot of (salle?.schedule?.[day] || [])) {
-      const selA = (slot.id === cur) ? ' selected' : '';
-      opts += `<option value="${_esc(slot.id)}"${selA}>${_esc(slot.label || slot.id)} (${_esc(slot.start)}–${_esc(slot.end)})</option>`;
-    }
-  }
-  sel.innerHTML = opts;
+  sel.innerHTML = _slotOptionsHTML(_slotsOnDate(S.salles?.[cls.activeRoom], inputEl.value), sel.value);
   _slotPillsApply(inputEl.parentElement);
 }
 
@@ -57310,74 +56949,7 @@ function _tableurPassMenuTogglePerGroup() {
   if (cb.checked) _tableurPassMenuRenderPerGroupRows();
 }
 
-// Rend une ligne par groupe (G1/G2/G3 si présents dans la classe active) avec
-// input date + select créneau. Pré-rempli depuis pass.datesByGroup / pass.slotIdsByGroup.
-function _tableurPassMenuRenderPerGroupRows() {
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  const ev = S.evaluations?.[evalId];
-  const wrap = document.getElementById('meval-pass-menu-pergroup-rows');
-  if (!wrap || !ev) return;
-  const passId = document.getElementById('meval-pass-new-passid').value;
-  const pass = ev.passations?.find(p => p.id === passId);
-  const cls = _evalTableurActiveCls(ev);
-  if (!pass || !cls) { wrap.innerHTML = ''; return; }
-  const groupsInCls = new Set();
-  for (const sid of (cls.eleves || [])) {
-    const g = _grp(S.eleves?.[sid], cls);
-    if (g === 1 || g === 2 || g === 3) groupsInCls.add(g);
-  }
-  const groups = [...groupsInCls].sort();
-  if (groups.length === 0) { wrap.innerHTML = '<p style="color:var(--pencil);font-style:italic;margin:0;font-size:.85em">Aucun groupe G1/G2/G3 dans cette classe.</p>'; return; }
-  const salle = S.salles?.[cls.activeRoom];
-  let html = '';
-  for (const g of groups) {
-    // Idem menu des mini-notes : fond = token de groupe, encre dérivée par contraste.
-    // ⚠️ Calculé DANS la boucle : posé avant, il lisait `g` hors de sa portée et la
-    // fonction levait une ReferenceError — les lignes par groupe ne s'affichaient pas.
-    const gBg = (getComputedStyle(document.documentElement).getPropertyValue('--g' + g) || '').trim()
-              || { 1: '#23689a', 2: '#bf4d00', 3: '#8e44ad' }[g];
-    const d = pass.datesByGroup?.[cls.id]?.[g] || '';
-    const s = pass.slotIdsByGroup?.[cls.id]?.[g] || '';
-    let slotOpts = '<option value="">— Pendant la journée —</option>';
-    if (d) {
-      const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()];
-      for (const slot of (salle?.schedule?.[day] || [])) {
-        const selA = (slot.id === s) ? ' selected' : '';
-        slotOpts += `<option value="${_esc(slot.id)}"${selA}>${_esc(slot.label || slot.id)} (${_esc(slot.start)}–${_esc(slot.end)})</option>`;
-      }
-    }
-    html += `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <strong style="display:inline-block;min-width:28px;padding:2px 6px;border-radius:10px;background:${gBg};color:${_contrastTextColor(gBg)};font-family:var(--font-mono);font-size:.82em;text-align:center">G${g}</strong>
-      <input type="date" data-pgg="${g}" data-pgfield="date" value="${_esc(d)}" onchange="_tableurPassMenuPgRefreshSlots(this)" style="padding:3px 6px;font-family:var(--font-mono);font-size:.88em">
-      <select data-pgg="${g}" data-pgfield="slot" class="slot-pills-src" style="padding:3px 6px;font-size:.88em">${slotOpts}</select>
-    </div>`;
-  }
-  wrap.innerHTML = html;
-  _slotPillsApply(wrap);
-}
 
-function _tableurPassMenuPgRefreshSlots(inputEl) {
-  const evalId = document.getElementById('meval-tableur-evalid').value;
-  const ev = S.evaluations?.[evalId];
-  const cls = ev ? _evalTableurActiveCls(ev) : null;
-  if (!cls) return;
-  const salle = S.salles?.[cls.activeRoom];
-  const g = inputEl.getAttribute('data-pgg');
-  const sel = inputEl.parentElement.querySelector(`select[data-pgg="${g}"]`);
-  if (!sel) return;
-  const cur = sel.value;
-  let opts = '<option value="">— Pendant la journée —</option>';
-  const d = inputEl.value;
-  if (d) {
-    const day = ['sun','mon','tue','wed','thu','fri','sat'][new Date(d + 'T12:00:00').getDay()];
-    for (const slot of (salle?.schedule?.[day] || [])) {
-      const selA = (slot.id === cur) ? ' selected' : '';
-      opts += `<option value="${_esc(slot.id)}"${selA}>${_esc(slot.label || slot.id)} (${_esc(slot.start)}–${_esc(slot.end)})</option>`;
-    }
-  }
-  sel.innerHTML = opts;
-  _slotPillsApply(inputEl.parentElement);
-}
 
 // Sauvegarde les overrides per-groupe pour cette passation et cette classe active.
 // Décocher la checkbox = retirer les overrides.
@@ -58282,6 +57854,25 @@ function _evalCollectAbsentsForDateSlot(classId, dateYMD, slotId, groupFilter) {
   return out;
 }
 
+// Appelle fn(sid) pour chaque élève de la classe noté absent à l'appel du jour (et du créneau)
+// d'une question ou d'une passation `sub` — jour et créneau du GROUPE de l'élève s'ils sont
+// réglés par groupe, sinon `defDate` / `defSlot`. Un élève parti ou pas encore arrivé ce
+// jour-là est ignoré.
+function _evalEachAbsentOn(sub, classId, defDate, defSlot, fn) {
+  const cls = S.classes[classId];
+  const pgDates = sub.datesByGroup?.[classId];
+  const pgSlots = sub.slotIdsByGroup?.[classId];
+  for (const sid of (cls.eleves || [])) {
+    const stu = S.eleves?.[sid];
+    if (!stu) continue;
+    const g = _grp(stu, cls) || 0;
+    const effDate = (g && pgDates?.[g]) || defDate;
+    const effSlot = (g && pgSlots?.[g]) || defSlot;
+    if (!effDate || !_stuActiveOn(stu, effDate)) continue;
+    if (_evalCollectAbsentsForDateSlot(classId, effDate, effSlot, g).has(sid)) fn(sid);
+  }
+}
+
 function _evalAutoFillAbsentsForMn(ev, mn, classId) {
   if (!ev || !mn || !classId) return 0;
   if (ev.type !== 'A' && ev.type !== 'C' && ev.type !== 'D') return 0;
@@ -58303,20 +57894,9 @@ function _evalAutoFillAbsentsForMn(ev, mn, classId) {
     defDate = _evalDateFor(ev, classId);
   }
   const defSlot = _mnSlotIdFor(mn, classId) || _evalSlotIdFor(ev, classId);
-  const pgDates = mn.datesByGroup?.[classId];
-  const pgSlots = mn.slotIdsByGroup?.[classId];
   if (!defDate) return 0;
   let filled = 0;
-  const sids = (cls.eleves || []).filter(sid => S.eleves?.[sid]);
-  for (const sid of sids) {
-    const stu = S.eleves[sid];
-    const g = _grp(stu, S.classes[classId]) || 0;
-    const effDate = (g && pgDates?.[g]) || defDate;
-    const effSlot = (g && pgSlots?.[g]) || defSlot;
-    if (!effDate) continue;
-    if (typeof _stuActiveOn === 'function' && !_stuActiveOn(stu, effDate)) continue;
-    const absents = _evalCollectAbsentsForDateSlot(classId, effDate, effSlot, g);
-    if (!absents.has(sid)) continue;
+  _evalEachAbsentOn(mn, classId, defDate, defSlot, sid => {
     ev.notes = ev.notes || {};
     if (ev.type === 'D') {
       // Type D : une case par (question × compétence) — on pose A sur chaque case VIDE
@@ -58327,7 +57907,7 @@ function _evalAutoFillAbsentsForMn(ev, mn, classId) {
       for (const cid of (mn.competenceIds || [])) {
         if (slot[cid] == null || slot[cid] === '') { slot[cid] = 'A'; filled++; }
       }
-      continue;
+      return;
     }
     ev.notes[sid] = ev.notes[sid] || { values: {} };
     ev.notes[sid].values = ev.notes[sid].values || {};
@@ -58336,7 +57916,7 @@ function _evalAutoFillAbsentsForMn(ev, mn, classId) {
       ev.notes[sid].values[mn.id] = 'A';
       filled++;
     }
-  }
+  });
   return filled;
 }
 
@@ -58351,21 +57931,10 @@ function _evalAutoFillAbsentsForPass(ev, pass, classId) {
   const defDate = _passDateFor(pass, classId);
   const defSlot = _passSlotIdFor(pass, classId);
   if (!defDate) return 0;
-  const pgDates = pass.datesByGroup?.[classId];
-  const pgSlots = pass.slotIdsByGroup?.[classId];
   const cids = _passComps(pass, classId);   // sans les compétences que la classe n'a pas travaillées
   if (cids.length === 0) return 0;
   let filled = 0;
-  const sids = (cls.eleves || []).filter(sid => S.eleves?.[sid]);
-  for (const sid of sids) {
-    const stu = S.eleves[sid];
-    const g = _grp(stu, S.classes[classId]) || 0;
-    const effDate = (g && pgDates?.[g]) || defDate;
-    const effSlot = (g && pgSlots?.[g]) || defSlot;
-    if (!effDate) continue;
-    if (typeof _stuActiveOn === 'function' && !_stuActiveOn(stu, effDate)) continue;
-    const absents = _evalCollectAbsentsForDateSlot(classId, effDate, effSlot, g);
-    if (!absents.has(sid)) continue;
+  _evalEachAbsentOn(pass, classId, defDate, defSlot, sid => {
     pass.niveaux = pass.niveaux || {};
     pass.niveaux[sid] = pass.niveaux[sid] || {};
     for (const cid of cids) {
@@ -58377,7 +57946,7 @@ function _evalAutoFillAbsentsForPass(ev, pass, classId) {
         filled++;
       }
     }
-  }
+  });
   return filled;
 }
 
@@ -58716,28 +58285,11 @@ function _evalPassNewRenderMultiDates(ev, pass) {
       <input type="date" data-cid="${_esc(cid)}" data-field="date" value="${_esc(curDate)}"
              oninput="_evalPassNewMultiDateChanged(this)"
              style="padding:4px 6px;font-family:var(--font-mono);font-size:.88em">
-      <select data-cid="${_esc(cid)}" data-field="slot" class="slot-pills-src" style="padding:4px 6px;font-size:.85em">${_evalPassNewSlotOpts(cls, curDate, curSlot)}</select>
+      <select data-cid="${_esc(cid)}" data-field="slot" class="slot-pills-src" style="padding:4px 6px;font-size:.85em">${_clsSlotOptionsHTML(cls, curDate, curSlot)}</select>
     `;
     wrap.appendChild(row);
   }
   _slotPillsApply(wrap);
-}
-
-function _evalPassNewSlotOpts(cls, dateStr, slotIdCur) {
-  let html = '<option value="">— Pendant la journée —</option>';
-  if (!cls || !dateStr) return html;
-  const salle = S.salles?.[cls.activeRoom];
-  const schedule = salle?.schedule;
-  if (!schedule) return html;
-  const days = ['sun','mon','tue','wed','thu','fri','sat'];
-  const d = new Date(dateStr + 'T12:00:00');
-  const dayKey = days[d.getDay()];
-  const slots = schedule[dayKey] || [];
-  for (const s of slots) {
-    const sel = (s.id === slotIdCur) ? ' selected' : '';
-    html += `<option value="${_esc(s.id)}"${sel}>${_esc(s.label || s.id)} (${_esc(s.start)}–${_esc(s.end)})</option>`;
-  }
-  return html;
 }
 
 // Quand la date d'une ligne per-class change, recalcule les options du créneau
@@ -58748,7 +58300,7 @@ function _evalPassNewMultiDateChanged(inputEl) {
   const cls = S.classes?.[cid];
   if (!cls || !sel) return;
   const dateStr = inputEl.value;
-  sel.innerHTML = _evalPassNewSlotOpts(cls, dateStr, sel.value);
+  sel.innerHTML = _clsSlotOptionsHTML(cls, dateStr, sel.value);
   _slotPillsApply(row);
 }
 
@@ -58765,20 +58317,7 @@ function _evalPassNewUpdateSlots(preselect) {
   if (!ev || !dateStr) { _slotPillsApply(sel.parentElement); return; }
   const cls = _evalTableurActiveCls(ev) || S.classes?.[ev.classId];
   if (!cls) return;
-  const salle = S.salles?.[cls.activeRoom];
-  const schedule = salle?.schedule;
-  if (!schedule) return;
-  const days = ['sun','mon','tue','wed','thu','fri','sat'];
-  const d = new Date(dateStr + 'T12:00:00');
-  const dayKey = days[d.getDay()];
-  const slots = schedule[dayKey] || [];
-  for (const s of slots) {
-    const opt = document.createElement('option');
-    opt.value = s.id;
-    opt.textContent = `${s.label || s.id} (${s.start}–${s.end})`;
-    if (s.id === cur) opt.selected = true;
-    sel.appendChild(opt);
-  }
+  _slotSelectAppend(sel, _slotsOnDate(S.salles?.[cls.activeRoom], dateStr), cur);
   _slotPillsApply(sel.parentElement);
 }
 
@@ -63440,7 +62979,7 @@ function openJournal(clsId, sessId) {
 // Créneau en cours dans la salle affichée de la classe (vide hors créneau).
 function _jrnCurrentSlot(cls) {
   try {
-    const d = new Date(), wd = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][d.getDay()];
+    const d = new Date(), wd = dayKeyOf(d);
     const sl = findCurrentSlot(getSalleSchedule(cls.activeRoom, wd), String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
     return sl?.id || '';
   } catch (e) { return ''; }
@@ -63531,7 +63070,7 @@ function _jrnRender() {
     main.innerHTML = _emptyStateHTML('📓', 'Aucune séance choisie', 'Clique sur « ＋ Séance d\'aujourd\'hui » pour noter ce que chaque élève a fait. Les remarques se relisent ensuite dans la fiche de l\'élève, au moment d\'écrire le bulletin.');
   } else {
     let slots = [];
-    try { const wd = e.date ? ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(e.date + 'T12:00:00').getDay()] : null; slots = wd ? getSalleSchedule(cls.activeRoom, wd) : []; } catch (x) {}
+    try { const wd = e.date ? dayKeyOfDate(e.date) : null; slots = wd ? getSalleSchedule(cls.activeRoom, wd) : []; } catch (x) {}
     const abs = _jrnAbsents(cls, e);
     const sids = _jrnStudents(cls, e);
     main.innerHTML = `<div class="jrn-meta">
@@ -63787,24 +63326,45 @@ function _evalExportRender() {
   wrap.innerHTML = html;
 }
 
-// Construit le contenu textuel (TSV) du tableau d'export
-function _evalExportToTSV(ev) {
+// Le tableau exporté d'un devoir, colonnes cochées dans la fenêtre : la ligne de titres, puis
+// une ligne par élève — valeurs BRUTES, chaque format (copie, fichier) pose son échappement.
+function _evalExportTable(ev) {
   const { rows, comps } = _evalExportBuildRows(ev);
-  const headers = ['Élève'];
-  if (_evalExportColsState.note)     headers.push(`Note /${ev.noteMax}`);
-  if (_evalExportColsState.comps)    for (const c of comps) headers.push(c.code);
-  if (_evalExportColsState.remarque) headers.push('Remarque');
-  const lines = [headers.join('\t')];
-  for (const r of rows) {
+  const col = _evalExportColsState;
+  const head = ['Élève'];
+  if (col.note)     head.push(`Note /${ev.noteMax}`);
+  if (col.comps)    for (const c of comps) head.push(c.code);
+  if (col.remarque) head.push('Remarque');
+  const lines = rows.map(r => {
+    const cells = [r.name];
+    if (col.note)     cells.push(r.noteCell || '');
+    if (col.comps)    for (const c of r.comps) cells.push(c.level == null ? (c.zero ? _zeroCode() : '') : _formatNiveau(Math.round(c.level)));
+    if (col.remarque) cells.push(r.remarque || '');
+    return cells;
+  });
+  return { head, lines, remarque: !!col.remarque };
+}
+
+// Le tableau en texte à coller dans un tableur (tabulations).
+function _evalExportToTSV(ev) {
+  const { head, lines, remarque } = _evalExportTable(ev);
+  return [head.join('\t')].concat(lines.map(cells => {
     // Textes libres (nom, remarque) : gardés contre l'interprétation en formule au collage dans
     // un tableur (« + de soin », « =… ») — comme le CSV. Les codes produits par l'app ne le sont pas.
-    const cells = [_csvCellGuard(r.name)];
-    if (_evalExportColsState.note)     cells.push(r.noteCell || '');
-    if (_evalExportColsState.comps)    for (const c of r.comps) cells.push(c.level == null ? (c.zero ? _zeroCode() : '') : _formatNiveau(Math.round(c.level)));
-    if (_evalExportColsState.remarque) cells.push(_csvCellGuard((r.remarque || '').replace(/\t|\n/g, ' ')));
-    lines.push(cells.join('\t'));
-  }
-  return lines.join('\n');
+    cells[0] = _csvCellGuard(cells[0]);
+    if (remarque) cells[cells.length - 1] = _csvCellGuard(cells[cells.length - 1].replace(/\t|\n/g, ' '));
+    return cells.join('\t');
+  })).join('\n');
+}
+
+// Le tableau en CSV : « ; » (le séparateur d'Excel en France), virgule décimale conservée.
+function _evalExportToCSV(ev) {
+  const csvEsc = s => {
+    const str = _csvCellGuard(s);
+    return /[";\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+  const { head, lines } = _evalExportTable(ev);
+  return [head].concat(lines).map(cells => cells.map(csvEsc).join(';')).join('\n');
 }
 
 function _evalExportCopyAll() {
@@ -63822,26 +63382,8 @@ function _evalExportDownloadCsv() {
   const evalId = _renduState.evalId;
   const ev = S.evaluations?.[evalId];
   if (!ev) return;
-  // CSV avec ; (séparateur compatible Excel France) et virgule décimale conservée
-  const { rows, comps } = _evalExportBuildRows(ev);
-  const csvEsc = s => {
-    const str = _csvCellGuard(s);
-    return /[";\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-  };
-  const headers = ['Élève'];
-  if (_evalExportColsState.note)     headers.push(`Note /${ev.noteMax}`);
-  if (_evalExportColsState.comps)    for (const c of comps) headers.push(c.code);
-  if (_evalExportColsState.remarque) headers.push('Remarque');
-  const lines = [headers.map(csvEsc).join(';')];
-  for (const r of rows) {
-    const cells = [r.name];
-    if (_evalExportColsState.note)     cells.push(r.noteCell || '');
-    if (_evalExportColsState.comps)    for (const c of r.comps) cells.push(c.level == null ? (c.zero ? _zeroCode() : '') : _formatNiveau(Math.round(c.level)));
-    if (_evalExportColsState.remarque) cells.push(r.remarque || '');
-    lines.push(cells.map(csvEsc).join(';'));
-  }
   // BOM UTF-8 pour Excel
-  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['﻿' + _evalExportToCSV(ev)], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
