@@ -157,6 +157,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 - **Bilan des notes** et **Bilan des compétences** par période et par discipline, remarques de bulletin, éléments travaillés, **mentions de conseil de classe** configurables, comparaison entre classes.
 - **Disciplines multiples** par classe, bilans séparés par discipline.
 - **Export tableur** XLSX ou ODS, un classeur par classe, mis en forme ; export vers l'ENT.
+- **🔢 Copies anonymes** (brevet blanc, évaluation de type C) : saisie des copies par numéro d'anonymat sans voir les noms, table de correspondance importée avant ou après (CSV, XLSX, ODS, ODT ; noms approchants reconnus, à vérifier), puis « Lever l'anonymat » recopie les notes chez chaque élève.
 - **Import des résultats QCMcam** (v1 et v2) avec appariement des élèves et détection du barème, de la date et du créneau.
 
 ### Tablettes

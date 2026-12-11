@@ -111,6 +111,11 @@ function stateMaximal() {
                       skippedClasses: { [CLS]: true } }],
         notes: { [SID]: { values: { mn1: 4 } }, sTemoin: { values: { mn1: 3 } } },
         studentRemarks: { [SID]: 'remarque victime' },
+        // 🔢 copies anonymes : association numéro → élève, trace de levée d'anonymat
+        anon: { copies: { '3001': { values: { mn1: 4 } } }, order: ['3001'],
+                table: [{ num: '3001', nom: 'VICTIME', prenom: 'V', sid: SID, auto: true, score: 100 },
+                        { num: '3002', nom: 'TEMOIN', prenom: 'T', sid: 'sTemoin', auto: true, score: 100 }],
+                lifted: { '3001': SID } },
         // maps per-classe de niveau PASSATION
         passations: [{ id: 'ps1', code: 'P1',
                        dates: { [CLS]: '2026-01-12' }, slotIds: { [CLS]: 'S1' },

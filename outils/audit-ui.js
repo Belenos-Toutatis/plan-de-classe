@@ -229,6 +229,11 @@ window.__dynRun = async function (only) {
     ['fmbnEmpty', () => openFichesMbnImport()],
     ['fmbn', async () => { openFichesMbnImport(); const b = await fetch('test/fixtures/fiches/fake-fiches-mbn.pdf').then(r => r.blob()); await _fmbnFiles([new File([b], 'fiches.pdf', { type: 'application/pdf' })]); }],
     ['ficheAdmin', () => { _rwAdminOpen = true; openFiche(Object.values(S.eleves).find(s => s.admin && s.admin.responsables)?.id || sid); }],
+    ['anon', () => { const e = Object.values(S.evaluations).find(x => x.type === 'C' && (x.miniNotes || []).length); if (!e) return; _evalOpenTableur(e.id);
+      const a = _anonState(e), s1 = S.eleves[_evalClassIds(e).flatMap(c => S.classes[c]?.eleves || [])[0]];
+      if (!a.order.length) { a.copies['901'] = { values: { [e.miniNotes[0].id]: 1 } }; a.copies['902'] = { values: { [e.miniNotes[0].id]: 999 } }; a.copies['903'] = { values: {} }; a.order = ['901', '902', '903']; }
+      if (!a.table.length && s1) a.table = _anonMatch([{ num: '901', nom: s1.nom, prenom: s1.prenom + 'x', classe: '' }, { num: '902', nom: 'INVENTE', prenom: 'Personne', classe: '' }]);
+      openAnonCopies(); _anonShowTable = true; renderAnon(); }],
     ['trombiImp', () => openTrombiImport()], ['memo', () => openMemoGame()], ['trombiView', () => openTrombiView()], ['evac', () => openEvacPrint()],
     ['settings', () => openSettingsMenu()], ['backup', () => openBackupSettings()], ['exportNotes', () => openExportNotes()],
     ['noise', () => openNoiseSettings()], ['timer', () => openTimerSettings()], ['timerSeasons', () => { openTimerSettings(); document.getElementById('timer-sound-type').value = 'saison-auto'; _sndSeasonRender(); document.querySelector('.snd-season-ed[data-for="timer"]').open = true; }], ['about', () => openAbout()], ['evalPrefs', () => openEvalPrefs()],
