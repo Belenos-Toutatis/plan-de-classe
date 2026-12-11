@@ -278,6 +278,7 @@ Les modifications sont sauvegardées **automatiquement** dans le `localStorage` 
 3. Toutes les modifications sont écrites dans `plan-classe-auto.json` du dossier choisi (debounce 5s)
 4. Au retour sur la fenêtre, l'app détecte si le fichier a été modifié à l'extérieur (ex. par votre PC maison) et propose de recharger
 5. Si les deux machines ont modifié les données en parallèle (vraie divergence, pas juste un décalage), une modale **« Versions divergentes »** s'ouvre : **✅ Garder ma version** (archive l'autre appareil dans un fichier séparé) ou **📥 Prendre l'autre version** (archive la vôtre). Rien n'est jamais perdu silencieusement — la version non retenue est toujours conservée dans un fichier d'archive à côté.
+6. Si une machine ouvre des données enregistrées par une version **plus récente** de l'application (autre poste déjà mis à jour, copie locale ancienne), elle le signale et propose la mise à jour, au lieu de réécrire ces données sans rien dire.
 
 ### Backups automatiques
 

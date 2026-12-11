@@ -10454,11 +10454,29 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.178.1';
+const APP_VERSION    = '2.179.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-11T00:40:50Z';
+const APP_BUILD_DATE = '2026-12-11T09:44:22Z';
+// ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
+// Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
+// écrit ces données (S.appVersion). Deux usages :
+//   1. une version ANCIENNE de l'app qui ouvre des données plus récentes le DIT
+//      (autre poste pas à jour, copie locale périmée) au lieu de les réécrire en silence ;
+//   2. une future migration se décide sur ce numéro (`if (fmtFrom < 2) …` dans
+//      postLoadHook) au lieu de deviner l'âge d'un fichier à sa forme.
+// ⚠️ À AUGMENTER de 1 seulement quand un changement rend les données ILLISIBLES ou
+// DANGEREUSES pour une version plus ancienne (structure renommée, déplacée, sens d'un
+// champ changé). Un champ AJOUTÉ, qu'une ancienne version ignore et conserve, ne le
+// justifie pas : la comparaison de S.appVersion suffit alors à prévenir.
+// Les fichiers d'avant la 2.179.0 n'ont pas le champ : ils valent 0.
+const DATA_FORMAT = 1;
+// État de session (déclaré ICI, tôt : postLoadHook tourne depuis init(), bien avant la
+// fin du script). null, ou { kind: 'format' | 'version', format, version }.
+let _dataNewer = null;
+let _dataNewerTimer = 0;
+let _dataNewerShown = '';
 // Tolérance de détection : on ne signale une MAJ que si le dernier commit GitHub
 // est plus récent que APP_BUILD_DATE de PLUS de cette marge. Absorbe le délai
 // inévitable entre « je fige APP_BUILD_DATE » et « le commit s'horodate »
@@ -11167,6 +11185,9 @@ function _sanitizeCoreSections() {
 }
 function postLoadHook() {
   _sanitizeCoreSections();
+  // Format des données lues (0 = avant la 2.179.0). Une migration qui rompt la
+  // compatibilité se conditionne ici : `if (fmtFrom < 2) migrer…();` — cf. DATA_FORMAT.
+  const fmtFrom = _dataFormatRead(); void fmtFrom;
   if (!S.snapshots) S.snapshots = {};
   if (!S.attendance) S.attendance = {};
   if (!S.tabletPools) S.tabletPools = {};
@@ -11481,6 +11502,10 @@ function postLoadHook() {
   // suppression d'un appel / d'une éval / d'une classe — on ne garde que ceux
   // encore référencés (record.seatingHash + ev.seatingHash + ev.seatingHashes).
   try { _gcSeatingSnapshots(); } catch (e) { console.warn('GC seatingSnapshots ignoré :', e); }
+  // Tampon du format (après les migrations) + avertissement si les données sont plus
+  // récentes que cette version de l'app.
+  _dataFormatStamp();
+  _dataNewerSchedule();
 }
 
 // Supprime de S.seatingSnapshots les entrées qu'aucun appel enregistré ni aucune
@@ -13741,6 +13766,7 @@ function save() {
     // sync auto, backups). Permet, à l'ouverture sur une autre machine, de détecter qu'un
     // fichier de sync plus récent a été déposé par un autre appareil (cf. autoReloadCheck).
     S.savedAt = Date.now();
+    _dataFormatStamp();
     localStorage.setItem(LS_KEY, JSON.stringify(S));
     if (_saveFailed) {
       _saveFailed = false;
@@ -13792,6 +13818,79 @@ function load() {
     if (d) S = JSON.parse(d);
   } catch(e) {}
   postLoadHook();
+}
+
+// ─── Format des données : lecture, tampon, avertissement (cf. DATA_FORMAT) ───
+// ⚠️ Tout ici est en `function` : appelé par postLoadHook, donc au chargement.
+// '2.179.0' → [2, 179, 0] ; toute autre forme → null (jamais affichée, jamais gardée).
+function _semverParts(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/.exec(v);
+  return m ? [+m[1], +m[2], +m[3]] : null;
+}
+// Compare deux versions sur `n` composantes (3 = complète, 2 = sans le correctif).
+function _semverCmp(a, b, n) {
+  const pa = _semverParts(a), pb = _semverParts(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < (n || 3); i++) if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  return 0;
+}
+// Lit le format des données QUI VIENNENT D'ARRIVER dans S (avant toute migration) :
+// écarte les valeurs invalides, calcule `_dataNewer`, renvoie le numéro lu (0 = fichier
+// d'avant la 2.179.0) pour les migrations numérotées.
+function _dataFormatRead() {
+  let fmt = 0;
+  if (Number.isInteger(S.dataFormat) && S.dataFormat >= 1 && S.dataFormat <= 9999) fmt = S.dataFormat;
+  else if (S.dataFormat !== undefined) delete S.dataFormat;
+  if (S.appVersion !== undefined && !_semverParts(S.appVersion)) delete S.appVersion;
+  const ver = S.appVersion || '';
+  if (fmt > DATA_FORMAT) _dataNewer = { kind: 'format', format: fmt, version: ver };
+  // Version : on ignore le numéro de correctif (x.y.Z), qui ne touche pas aux données.
+  else if (ver && _semverCmp(ver, APP_VERSION, 2) > 0) _dataNewer = { kind: 'version', format: fmt, version: ver };
+  else _dataNewer = null;
+  return fmt;
+}
+// Pose le tampon. Les DEUX valeurs ne font que monter : une version ancienne qui réécrit
+// des données récentes n'en efface pas la trace (le poste à jour ne rejouera pas une
+// migration déjà faite, et l'avertissement revient tant que ce poste n'est pas à jour).
+function _dataFormatStamp() {
+  if (!S || typeof S !== 'object') return;
+  const cur = (Number.isInteger(S.dataFormat) && S.dataFormat >= 1 && S.dataFormat <= 9999) ? S.dataFormat : 0;
+  S.dataFormat = Math.max(cur, DATA_FORMAT);
+  if (!_semverParts(S.appVersion) || _semverCmp(S.appVersion, APP_VERSION, 3) < 0) S.appVersion = APP_VERSION;
+}
+// Avertit, une fois par session et par cas, que les données sont plus récentes que l'app.
+// Format inconnu → fenêtre bloquante ; simple écart de version → message + pastille sur ⓘ.
+function _dataNewerNotify() {
+  _dataNewerTimer = 0;
+  const n = _dataNewer;
+  if (!n || _isReadOnlyWin()) return;
+  const sig = n.kind + '|' + n.format + '|' + n.version;
+  if (sig === _dataNewerShown) return;
+  _dataNewerShown = sig;
+  const btn = document.getElementById('btn-about');
+  if (btn) {
+    btn.classList.add('has-update');
+    btn.title = `🆕 Ces données viennent d’une version plus récente${n.version ? ' (' + n.version + ')' : ''} que la tienne (${APP_VERSION}).\n\nClic pour ouvrir À propos → Vérifier les mises à jour`;
+  }
+  if (n.kind === 'format') {
+    _uiConfirm({
+      title: '⚠️ Données plus récentes que l’application',
+      message: `Ces données ont été enregistrées par ${n.version ? 'la version ' + n.version : 'une version plus récente'} de Plan de classe, dans un format (n° ${n.format}) que ta version ${APP_VERSION} ne connaît pas.\n\nMets l’application à jour avant de modifier quoi que ce soit : cette version pourrait abîmer ce qu’elle ne comprend pas.`,
+      okLabel: '🆕 Mettre à jour',
+      cancelLabel: 'Continuer sans mettre à jour',
+      onOk: () => { checkForUpdate(); },
+    });
+  } else {
+    toast(`🆕 Ces données viennent de la version ${n.version}, plus récente que la tienne (${APP_VERSION}). Mets l’application à jour (bouton ⓘ).`, 9000);
+  }
+}
+// Programmé par postLoadHook : l'interface n'est pas prête pendant init(), et plusieurs
+// chargements rapprochés (rechargement de la sync) ne donnent qu'un seul avertissement.
+function _dataNewerSchedule() {
+  if (_dataNewerTimer) { clearTimeout(_dataNewerTimer); _dataNewerTimer = 0; }
+  if (!_dataNewer) return;
+  _dataNewerTimer = setTimeout(_dataNewerNotify, 700);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -16816,6 +16915,8 @@ async function _passiveUpdateCheck() {
   // Décide d'afficher la pastille (comparaison numérique + tolérance, cf. checkForUpdate)
   const ageMs = Date.parse(latestDate) - Date.parse(APP_BUILD_DATE);
   if (!Number.isFinite(ageMs) || ageMs <= APP_UPDATE_TOLERANCE_MS) {
+    // Données plus récentes que l'app : la pastille posée par _dataNewerNotify reste.
+    if (_dataNewer) return;
     btn.classList.remove('has-update');
     btn.title = 'À propos · crédits · licence · vie privée · raccourcis · vérifier les mises à jour';
     return;
@@ -16825,7 +16926,7 @@ async function _passiveUpdateCheck() {
     btn.classList.add('has-update');
     const ageLabel = isOnline ? 'une nouvelle version est disponible' : `ta version a plus d'une semaine (${Math.round(ageMs / (24*3600*1000))} jours)`;
     btn.title = `🆕 Mise à jour : ${ageLabel}\n\nClic pour ouvrir À propos → Vérifier les mises à jour`;
-  } else {
+  } else if (!_dataNewer) {
     btn.classList.remove('has-update');
   }
 }
@@ -25882,6 +25983,9 @@ function _uiConfirm(opts) {
   // defaultCancel : c'est Annuler le choix par défaut (mis en avant, et Entrée le déclenche).
   const cancel = document.getElementById('mconfirm2-cancel');
   if (cancel) cancel.className = 'btn ' + (opts.defaultCancel ? 'btn-p' : 'btn-g');
+  // cancelLabel : libellé du bouton de refus quand « Annuler » ne dit pas ce qui se passe.
+  // La modale étant partagée, il est remis à « Annuler » à chaque appel.
+  if (cancel) cancel.textContent = opts.cancelLabel || 'Annuler';
   openMod('mconfirm2');
   // Focus sur le bouton principal : Entrée confirme (parité avec confirm() natif),
   // Échap annule, et le focus trap de la modale devient effectif (il exige un
@@ -40369,7 +40473,7 @@ function _versionInfoHTML(data, f) {
     ['Appels', vs.attendance, cur.attendance],
   ];
   return `<div style="padding:8px 12px;background:var(--paper-warm);border-top:1px dashed var(--rule-line);font-size:.84em">
-    <div style="color:var(--pencil);margin-bottom:6px">Enregistré le ${_escAttr(fmt(vs.savedAt))}${f ? ' · ' + _escAttr(_fmtBytes(f.size)) : ''}</div>
+    <div style="color:var(--pencil);margin-bottom:6px">Enregistré le ${_escAttr(fmt(vs.savedAt))}${f ? ' · ' + _escAttr(_fmtBytes(f.size)) : ''}${_semverParts(data && data.appVersion) ? ' · version ' + _escAttr(data.appVersion) : ''}</div>
     <table style="width:100%;border-collapse:collapse">
       <tr style="color:var(--pencil);font-size:.92em"><td style="padding:2px 4px"></td><td style="text-align:right;padding:2px 8px">version</td><td style="text-align:right;padding:2px 8px">actuel</td><td style="text-align:right;padding:2px 4px">Δ</td></tr>
       ${rows.map(([l, v, c]) => `<tr><td style="padding:2px 4px">${l}</td><td style="text-align:right;padding:2px 8px;font-family:var(--font-mono)">${v}</td><td style="text-align:right;padding:2px 8px;font-family:var(--font-mono);color:var(--pencil)">${c}</td><td style="text-align:right;padding:2px 4px;font-family:var(--font-mono)">${delta(v, c)}</td></tr>`).join('')}

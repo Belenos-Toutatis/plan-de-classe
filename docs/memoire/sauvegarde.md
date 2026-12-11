@@ -124,6 +124,22 @@ Remplace la comparaison `lastModified` brute (source des faux positifs : Nextclo
 
 **Étape 3 (faite)** : dédup des backups (cf. section sync ci-dessus) + checkpoints nommés, historique, résumé/diff par version & détection des copies de conflit Nextcloud (cf. *Sauvegardes / chargement* ci-dessous).
 
+### Numéro de format des données (`DATA_FORMAT`, v2.179.0, 2026-12-11)
+Issu du diagnostic d'architecture du 2026-12-11 : les données ne portaient aucun numéro de version, les migrations devinaient l'âge d'un fichier à sa forme, et un poste resté sur une ancienne version pouvait ouvrir puis réécrire des données plus récentes sans rien dire.
+
+- **Deux champs de premier niveau dans `S`**, qui voyagent dans le JSON (localStorage, sync, sauvegardes, undo) : **`S.dataFormat`** (entier, `DATA_FORMAT` = 1 aujourd'hui ; un fichier d'avant la 2.179.0 n'a pas le champ et vaut 0) et **`S.appVersion`** (la version la plus récente de l'app qui a écrit ces données).
+- **`_dataFormatRead()`**, en tête de `postLoadHook` (avant toute migration) : écarte les valeurs invalides (entier 1..9999 ; semver strict `x.y.z` via `_semverParts` — la version est affichée, une chaîne forgée ne passe pas), calcule l'état de session **`_dataNewer`** (`null` ou `{ kind: 'format' | 'version', format, version }`) et renvoie le numéro lu. **Une future migration qui rompt la compatibilité se conditionne sur ce retour** (`if (fmtFrom < 2) …`), plus sur la forme des données.
+- **`_dataFormatStamp()`**, en fin de `postLoadHook` et dans `save()` : pose le tampon. ⚠️ **Les deux valeurs ne font que MONTER** : une version ancienne qui réécrit des données récentes n'en efface pas la trace — le poste à jour ne rejoue pas une migration déjà faite, et l'avertissement revient à chaque session tant que le poste en retard n'est pas mis à jour.
+- **Avertissement** (`_dataNewerSchedule` → `_dataNewerNotify`, 700 ms après le chargement : l'interface n'est pas prête pendant `init()`, et plusieurs rechargements rapprochés n'en donnent qu'un ; une fois par session et par cas ; jamais dans la fenêtre de projection ni la fiche détachée) :
+  - **format plus récent** que l'app → fenêtre bloquante `_uiConfirm` (« 🆕 Mettre à jour » = `checkForUpdate()` · « Continuer sans mettre à jour ») ;
+  - **version plus récente, même format** → message de 9 s. ⚠️ Le numéro de **correctif** (x.y.Z) est ignoré dans cette comparaison (`_semverCmp(a, b, 2)`) : un correctif ne touche pas aux données, avertir pour lui serait du bruit ;
+  - dans les deux cas, pastille rouge sur ⓘ (`.has-update`) et infobulle ; `_passiveUpdateCheck` ne la retire pas tant que `_dataNewer` est posé.
+- **Ce que ça ne fait PAS** : l'app **prévient**, elle ne bloque ni le chargement ni l'écriture (choix de proportion : aucun changement de format n'a encore eu lieu). Et les versions **antérieures à la 2.179.0** ignorent ces champs — elles les conservent (ce sont des clés de premier niveau que `_validateImport` ne contrôle pas) mais n'avertissent de rien : la protection ne vaut que pour l'avenir.
+- **Quand augmenter `DATA_FORMAT`** : seulement si un changement rend les données illisibles ou dangereuses pour une version plus ancienne (structure renommée ou déplacée, sens d'un champ changé). Un champ **ajouté**, qu'une ancienne version ignore et conserve, ne le justifie pas.
+- `_versionInfoHTML` (résumé d'une version dans 📂 Ouvrir) affiche « · version x.y.z » quand le fichier la porte.
+- ⚠️ Piège de vérification dans l'aperçu : la page **réenregistre `S` à sa fermeture**, donc modifier la valeur dans `localStorage` puis recharger ne teste rien (l'écriture est écrasée). Poser la valeur dans `S`, appeler `save()`, puis recharger.
+- Tests : `test/format.test.js` ×9 (fichier ancien, tampon, format plus récent jamais rabaissé, écart de version et de correctif, valeurs forgées, import, avertissement une seule fois, et un garde qui vérifie que l'état de session est déclaré **avant** l'appel de `init()`).
+
 ### Indicateur de statut & reprise sur échec (`#autosync-ind`)
 `_showAutoSyncStatus(msg, title?)` met à jour l'indicateur du header (texte + info-bulle `title`). Après une écriture réussie : `💾 HH:MM` (info-bulle vidée). En cas d'échec de `autoSaveDoIt` (exception sur permission / `createWritable` / `write` / `close`) : `⚠️ écriture KO` avec une **info-bulle détaillée** (`_autoSaveErrLabel(e)` traduit `e.name` en libellé lisible : verrou, fichier introuvable, autorisation à ré-accorder, disque plein…). La vraie erreur est aussi loggée (`console.warn('Auto-save échoué :', e)`).
 

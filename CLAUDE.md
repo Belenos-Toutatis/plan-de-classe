@@ -369,6 +369,7 @@ Helper `_formatRelDate(isoDate)` : convertit une date ISO en `JJ/MM/AAAA (il y a
 - **Détection de doublon d'appel** (`_findExistingAttendance`) inclut le **groupe** : un appel G1 puis un appel G2 sur le même créneau sont des records DISTINCTS (le 2nd n'écrase plus le 1er).
 - **Mélange aléatoire** (`_runRandomPlacement`) : la boucle des 30 essais restaure `room.aeshSeating` ET passe une **copie fraîche** de `studentsToPlace` à chaque essai, et capture `aeshSeating` dans `best`. Sinon : collision élève/AESH (positions AESH du dernier essai avec le seating d'un essai antérieur) et élèves liés à une AESH laissés non placés.
 - **`pushUndo()` dans `addStudent` et `saveEdit`** : ajout et édition d'élève (y compris changement de classe) sont annulables — la modale d'édition promet « Ctrl+Z ».
+- **Format des données : `DATA_FORMAT` → `S.dataFormat` + `S.appVersion`** (v2.179.0). Lus en tête de `postLoadHook` (`_dataFormatRead`), posés en fin de `postLoadHook` et dans `save()` (`_dataFormatStamp`, les deux valeurs ne font que monter). Des données plus récentes que l'app sont signalées (`_dataNewer`). **Augmenter `DATA_FORMAT` de 1 seulement quand un changement rend les données illisibles ou dangereuses pour une version plus ancienne** (structure renommée, déplacée, sens d'un champ changé) — pas pour un champ ajouté ; la migration correspondante se conditionne sur le numéro lu (`if (fmtFrom < 2) …`), plus sur la forme des données. Détail : `docs/memoire/sauvegarde.md`.
 - **`_applyReloadedData` vide `undoStack`/`redoStack`** : un rechargement disque (sync d'un autre appareil) n'est pas une action annulable de la session → évite qu'un Ctrl+Z ramène l'ancien état local par-dessus les données distantes.
 
 ## Confirmations in-app (`_uiConfirm` / modale `mconfirm2`)
@@ -385,6 +386,7 @@ _uiConfirm({
   onCancel,         // callback exécuté si fermeture sans valider (Annuler / Échap / clic fond)
   closeFirst,       // id d'une modale à fermer d'abord (ex. 'mreset') avant d'afficher mconfirm2
   defaultCancel,    // true : Annuler est le choix par défaut (mis en avant, focus, Entrée l'exécute)
+  cancelLabel,      // libellé du bouton de refus quand « Annuler » ne dit pas ce qui se passe (remis à « Annuler » à chaque appel)
 });
 ```
 
