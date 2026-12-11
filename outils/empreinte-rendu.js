@@ -173,9 +173,16 @@ const MESURE = `(() => {
     for (const c of document.body.children) { if (c.tagName === 'SCRIPT') continue; let k = c.id ? '#' + c.id : c.tagName.toLowerCase() + (c.classList[0] ? '.' + c.classList[0] : ''); n[k] = (n[k] || 0) + 1; if (n[k] > 1) k += '~' + n[k]; voir(c, k, 0); }
     out.esp = esp; return out; };
   let avant = new Map();
+  // Classes et identifiants VUS dans le document, tous états confondus : sert à confirmer
+  // qu'une règle CSS que plus rien ne cite n'habille effectivement aucun élément (fichier
+  // <sortie>.vues.json — « vues » n'est pas comparé, c'est un relevé).
+  const vuesC = new Set(), vuesI = new Set();
+  const relever = () => { for (const el of document.querySelectorAll('[class], [id]')) { if (el.id) vuesI.add(el.id); for (const c of el.classList) vuesC.add(c); }
+    for (const c of document.documentElement.classList) vuesC.add(c); };
   window.__EMP = { etats: [] };
   window.__auditHook = (genre, nom) => {
     let cle = genre + ':' + nom; vus[cle] = (vus[cle] || 0) + 1; if (vus[cle] > 1) cle += '#' + vus[cle];
+    relever();
     const reg = regions(), ch = champs(), tl = toiles(); const d = {}, e = {};
     for (const [k, h] of reg) if (avant.get(k) !== h) { d[k] = h; if (reg.esp.has(k)) e[k] = reg.esp.get(k); }
     for (const k of avant.keys()) if (!reg.has(k)) d[k] = 'disparue';
@@ -188,6 +195,7 @@ const MESURE = `(() => {
     const brut = JSON.stringify(S);
     const gabarits = {}; for (const sc of document.querySelectorAll('script[id]')) gabarits[sc.id] = empreinte(sc.textContent);
     return JSON.stringify({ etats: window.__EMP.etats, donnees: empreinte(brut), donneesBrutes: brut, gabarits, externes: window.__empExternes,
+      vues: { classes: [...vuesC].sort(), ids: [...vuesI].sort() },
       audit: window.__AUDIT && (window.__AUDIT.crash ? { crash: window.__AUDIT.crash } : window.__AUDIT.summary),
       fenetresKO: window.__AUDIT && window.__AUDIT.dyn ? window.__AUDIT.dyn.bad.map(b => b.name + (b.err ? ' (' + b.err + ')' : '')) : [],
       impressions: window.__AUDIT && window.__AUDIT.print ? { chemins: window.__AUDIT.print.paths, pdfs: window.__AUDIT.print.pdfs, errs: window.__AUDIT.print.errs } : null,
@@ -343,7 +351,8 @@ module.exports = { OPT, RACINE, prelude, serveur, lancerChrome, connexion, dormi
 if (require.main === module) (async () => {
   const cur = await mesurer();
   const brut = cur.donneesBrutes; delete cur.donneesBrutes;
-  if (OPT.sortie) { fs.writeFileSync(OPT.sortie, JSON.stringify(cur, null, 1)); fs.writeFileSync(OPT.sortie + '.fin.json', brut); }
+  const vues = cur.vues; delete cur.vues;
+  if (OPT.sortie) { fs.writeFileSync(OPT.sortie, JSON.stringify(cur, null, 1)); fs.writeFileSync(OPT.sortie + '.fin.json', brut); if (vues) fs.writeFileSync(OPT.sortie + '.vues.json', JSON.stringify(vues)); }
   console.log(`v${cur.version} · thème ${cur.theme} · ${cur.etats.length} états · ${cur.secondes} s · liens externes retenus : ${(cur.externes || []).length} · audit ${JSON.stringify(cur.audit)}`);
   if (cur.erreurs.length || cur.console.length) console.log('erreurs :', JSON.stringify(cur.erreurs.concat(cur.console)).slice(0, 600));
   if (cur.fenetresKO.length) console.log('fenêtres en défaut :', cur.fenetresKO.join(', '));
