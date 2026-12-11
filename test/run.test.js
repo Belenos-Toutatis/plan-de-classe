@@ -4779,6 +4779,24 @@ test('Redimensionner une salle : balayage — après +1 colonne, plus aucune pla
   assert.deepEqual(placeKeys().filter(k => k.endsWith(',0')), ['1,0'], 'le balayage ne voit plus un oubli : il ne prouve plus rien');
 });
 
+test('_renderMemo : une valeur par couple, calculée une seule fois — null compris, et (a) distinct de (a, b)', () => {
+  const r = get(`(() => {
+    let n = 0;
+    const f = _renderMemo((a, b) => { n++; return a === 'vide' ? null : a + '/' + b; });
+    const out = [f('e1', 'c1'), f('e1', 'c1'), f('e1', 'c2'), f('e1'), f('e1'), f('vide'), f('vide'), f('e1', 0)];
+    return { out, n };
+  })()`);
+  assert.deepEqual(r.out, ['e1/c1', 'e1/c1', 'e1/c2', 'e1/undefined', 'e1/undefined', null, null, 'e1/0']);
+  assert.equal(r.n, 5, 'cinq couples distincts : cinq calculs, pas huit (un résultat null est gardé aussi)');
+});
+
+test('Note sur 20 : une seule règle, que la note soit calculée sur place ou déjà connue', () => {
+  assert.deepEqual(get(`[_noteSur20({ noteMax: 10 }, 5), _noteSur20({ noteMax: 40 }, 30), _noteSur20({}, 13.5), _noteSur20({ noteMax: 10 }, null), _noteSur20({ noteMax: 10 }, 0)]`),
+    [10, 15, 13.5, null, 0]);
+  assert.deepEqual(get(`['toutes décimales', 'entier', 'demi-point', 'quart de point', 'dixième', 'centième'].map((t, i) => _meanGranLabel([0, 1, 0.5, 0.25, 0.1, 0.01][i]) === t)`),
+    [true, true, true, true, true, true]);
+});
+
 test('Annuler / Rétablir : une seule opération dans les deux sens (piles, horloge qui ne recule pas)', () => {
   setState({ eleves: { e1: { id: 'e1', nom: 'Un', prenom: 'u' } }, classes: {}, salles: {}, clock: { autre: 7 } });
   // Dernier test du fichier : l'habillage d'écran peut être neutralisé sans gêner personne.

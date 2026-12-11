@@ -10304,11 +10304,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.179.0';
+const APP_VERSION    = '2.180.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-11T09:44:22Z';
+const APP_BUILD_DATE = '2026-12-11T11:36:01Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -11112,8 +11112,6 @@ function postLoadHook() {
       if (typeof p === 'string') S.reminderPresets[i] = { label: p, color: null };
     }
   }
-  // Messages courants proposés dans 📣 Message à la classe (v2.111.0) — liste de textes ;
-  // absente → défauts ; liste vide explicite (tout supprimé) → respectée.
   // Profil de l'enseignant (v2.147.0) : son nom, repris par les fiches imprimées (fiche de prêt,
   // réunions). Un réglage, dans le fichier donc synchronisé — il vivait dans la clé locale
   // `iprint-prof`, à retaper sur chaque ordinateur : reprise une fois, puis la clé est retirée.
@@ -11124,6 +11122,8 @@ function postLoadHook() {
     if (legacyProf && !S.profile.nom) S.profile.nom = legacyProf.slice(0, 60);
     localStorage.removeItem('iprint-prof');
   } catch (e) {}
+  // Messages courants proposés dans 📣 Message à la classe (v2.111.0) — liste de textes ;
+  // absente → défauts ; liste vide explicite (tout supprimé) → respectée.
   if (!Array.isArray(S.classMsgPresets)) S.classMsgPresets = DEFAULT_CLASSMSG_PRESETS.slice();
   else S.classMsgPresets = S.classMsgPresets.filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, 300));
   if (!S.seatingSnapshots) S.seatingSnapshots = {}; // Pool dédupliqué de seatings au moment des appels
@@ -11178,9 +11178,7 @@ function postLoadHook() {
         // Si nom rempli, le retrouver/créer ; sinon utiliser la principale du catalogue
         ids.push(primName ? _findOrCreateDiscByName(primName) : _primaryDiscId());
       }
-      if (cls.discNameSecondary != null && secName) {
-        ids.push(_findOrCreateDiscByName(secName || 'Secondaire'));
-      }
+      if (secName) ids.push(_findOrCreateDiscByName(secName));
       if (ids.length === 0) ids.push(_primaryDiscId());
       cls.disciplineIds = Array.from(new Set(ids));
     }
@@ -16212,8 +16210,16 @@ function mvcSave() {
     return toast(`⚠️ L'identifiant "${newId}" est déjà utilisé par la classe "${S.classes[newId].nom}".`, 'warn');
   }
   const _mvcCommit = () => {
-  pushUndo();
   const sids = [..._mvcSelected];
+  // Appartenance par période des élèves retenus (la même règle en modification et en création).
+  const _membershipOf = () => {
+    const out = {};
+    for (const sid of sids) {
+      const m = _mvcMembership[sid];
+      if (m && (m.fromPer || m.toPer)) out[sid] = { fromPer: m.fromPer || null, toPer: m.toPer || null };
+    }
+    return out;
+  };
   // Init pool actif (1er disponible)
   const defaultPool = Object.keys(S.tabletPools || {})[0] || null;
 
@@ -16227,6 +16233,7 @@ function mvcSave() {
       .map(cb => cb.getAttribute('data-disc-id')).filter(id => S.disciplines?.[id]);
     if (mvcDiscIds.length === 0) return toast('⚠️ Au moins une discipline doit être cochée.', 'warn');
   }
+  pushUndo();   // après la validation : un refus ne laisse plus d'étape d'annulation vide
 
   if (oldId && S.classes[oldId]) {
     // ─── ÉDITION ─────────────────────────────────────────────
@@ -16293,11 +16300,7 @@ function mvcSave() {
     for (const a of _aeshList(cls)) a.sids = (a.sids || []).filter(x => newSet.has(x));
     _aeshSyncRooms(cls);
     // Appartenance per-période : ne garder que les entrées des sids encore présents
-    cls.membership = {};
-    for (const sid of sids) {
-      const m = _mvcMembership[sid];
-      if (m && (m.fromPer || m.toPer)) cls.membership[sid] = { fromPer: m.fromPer || null, toPer: m.toPer || null };
-    }
+    cls.membership = _membershipOf();
 
     // Renommer l'identifiant si différent
     if (newId !== oldId) {
@@ -16349,11 +16352,7 @@ function mvcSave() {
     }
   } else {
     // ─── CRÉATION ────────────────────────────────────────────
-    const membership = {};
-    for (const sid of sids) {
-      const m = _mvcMembership[sid];
-      if (m && (m.fromPer || m.toPer)) membership[sid] = { fromPer: m.fromPer || null, toPer: m.toPer || null };
-    }
+    const membership = _membershipOf();
     const newCls = {
       id: newId, nom, année: yr,
       eleves: sids,
@@ -20499,7 +20498,7 @@ function _impRenderPreview(res, cls) {
       ${showCiv ? td(civ(r.civilite)) : ''}
       ${showTags ? td(_escName(r.tagAbbrs.join(' '))) : ''}
       ${showSt ? td(_escName(stLab(r.statuses))) : ''}
-      ${showArr ? td(r.arrivalDate ? _escName(_fmtDateFr ? _fmtDateFr(r.arrivalDate) : r.arrivalDate) : '') : ''}
+      ${showArr ? td(r.arrivalDate ? _escName(_fmtDateFr(r.arrivalDate)) : '') : ''}
       ${showNotes ? td(`<span style="color:var(--pencil);font-size:.85em" title="${_escAttr(r.notes)}">${_escName(r.notes.length > 30 ? r.notes.slice(0, 30) + '…' : r.notes)}</span>`) : ''}
       ${td(state, 'font-size:.85em')}
     </tr>`;
@@ -22150,19 +22149,23 @@ function _renduRender() {
   // Rangs (ex æquo = même rang) et notes, pour le bandeau et la colonne Rang.
   const notes = {};
   for (const sid of sids) { const n = _computeStudentEvalNote(ev, sid); if (n != null) notes[sid] = n; }
+  // Lus par le bandeau de synthèse, puis par les colonnes de chaque élève : une fois par rendu.
+  const dispOf = _renderMemo(sid => _studentNoteDisplay(ev, sid));
+  const levelOf = _renderMemo((sid, cid) => _evalStudentLevelForComp(ev, sid, cid));
+  const dInfoOf = _renderMemo(sid => _computeStudentEvalNoteDInfo(ev, sid));
   const nVals = Object.values(notes);
   const rankOf = sid => notes[sid] == null ? null : 1 + nVals.filter(v => v > notes[sid] + 1e-9).length;
 
   // ── Bandeau (bilan) ──
   if (mode === 'bilan' && sids.length) {
-    const nA = sids.filter(x => _studentNoteDisplay(ev, x).kind === 'A').length;
-    const nNN = sids.filter(x => _studentNoteDisplay(ev, x).kind === 'NN').length;
+    const nA = sids.filter(x => dispOf(x).kind === 'A').length;
+    const nNN = sids.filter(x => dispOf(x).kind === 'NN').length;
     const nData = sids.filter(x => _studentHasAnyDataInEval(ev, x)).length;
     const stt = _statsForNumbers(nVals);
     const max = ev.noteMax || 20;
     const comps = _evalListEvaluatedCompetences(ev, 'code', cls.id);
     const compAvg = comps.map(c => {
-      const v = sids.map(x => _evalStudentLevelForComp(ev, x, c.id)).filter(x => typeof x === 'number' && x > 0);
+      const v = sids.map(x => levelOf(x, c.id)).filter(x => typeof x === 'number' && x > 0);
       return v.length ? `${_esc(c.code)} ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1).replace('.', ',')}` : null;
     }).filter(Boolean);
     synth.style.display = '';
@@ -22178,7 +22181,7 @@ function _renduRender() {
   }
   const colors = _maitriseColors();
   const sq = (v) => {
-    if (v === 'A' || v === 'NN') return `<span class="lvsq lvsq-na">${_esc(v === 'A' ? _codeA() : _typeDDisplayVal ? _typeDDisplayVal(v) : v)}</span>`;
+    if (v === 'A' || v === 'NN') return `<span class="lvsq lvsq-na">${_esc(v === 'A' ? _codeA() : _typeDDisplayVal(v))}</span>`;
     if (typeof v === 'number' && v >= 1) {
       const li = Math.max(1, Math.min(colors.length, Math.round(v)));
       const bg = colors[li - 1];
@@ -22270,12 +22273,12 @@ function _renduRender() {
         if (typeof v === 'number' && v >= 1) colVals[ci].push(v);
       } else if (c.kind === 'exo-sum') {
         let got = null, mx = 0;
-        if (ev.type === 'D') { const pe = _computeStudentEvalNoteDInfo(ev, sid)?.perExo?.[c.exoId]; if (pe) { got = pe.brut; mx = pe.max; } }
+        if (ev.type === 'D') { const pe = dInfoOf(sid)?.perExo?.[c.exoId]; if (pe) { got = pe.brut; mx = pe.max; } }
         else { got = _computeStudentExoSum(ev, sid, c.exoId); mx = (ev.miniNotes || []).filter(m => m.exerciceId === c.exoId && !_subSkippedFor(m, cls.id)).reduce((a, m) => a + (m.max || 0), 0); }
         h = got == null ? '<span class="mres-dash">—</span>' : `${_fmtNote(got)}<span class="mres-of">/${_fmtNote(mx)}</span>`; t = got == null ? '' : _fmtNote(got);
         if (got != null) colVals[ci].push(got);
       } else if (c.kind === 'note-max' || c.kind === 'note-20') {
-        const disp = _studentNoteDisplay(ev, sid);
+        const disp = dispOf(sid);
         const n = c.kind === 'note-20' ? _evalNoteSur20Rounded(ev, sid) : notes[sid];
         if (n == null) { h = disp.kind === 'none' ? '<span class="mres-dash">—</span>' : `<span class="mres-dash">${_esc(disp.text)}</span>`; t = disp.kind === 'none' ? '' : disp.text; }
         else {
@@ -22286,7 +22289,7 @@ function _renduRender() {
       } else if (c.kind === 'rang') {
         const r = rankOf(sid); h = r == null ? '<span class="mres-dash">—</span>' : String(r); t = r == null ? '' : String(r);
       } else if (c.kind === 'comp') {
-        const v = _evalStudentLevelForComp(ev, sid, c.cid);
+        const v = levelOf(sid, c.cid);
         h = (v == null || v <= 0) ? '<span class="lvsq lvsq-none" title="Pas encore évaluée">·</span>' : sq(v); t = (v == null || v <= 0) ? '' : _formatNiveau(Math.round(v));
         if (typeof v === 'number' && v > 0) colVals[ci].push(v);
       } else if (c.kind === 'remarque') {
@@ -23432,11 +23435,12 @@ function renderStudents() {
   for (const s of list) attStats[s.id] = getStudentAttendanceStats(cls.id, s.id);
   // Pré-calcul de l'ordre de position pour le tri (élèves non placés → en fin de liste)
   const _ccForSort = cls.configuration?.cols || 10;
-  const _posOrder = {};
+  const _posOrder = {}, _posOf = {};   // la place de chaque élève : cherchée une fois, pour le tri puis pour sa ligne
   for (const s of list) {
-    const p = getPos(s.id, cls);
+    const p = _posOf[s.id] = getPos(s.id, cls);
     _posOrder[s.id] = p ? seatOrder(p.r, p.c, _ccForSort) : Infinity;
   }
+  const _td = todayKey();
   const cmp = (a, b) => {
     const dir = eleveSort.dir;
     if (eleveSort.col === 'nom')    return (a.nom + a.prenom).localeCompare(b.nom + b.prenom, 'fr', { sensitivity: 'base' }) * dir;
@@ -23533,7 +23537,7 @@ function renderStudents() {
       ? `${ppreBtn} ${papBtn} ${gevascoBtn} ${ulisBtn} ${upe2aBtn} ${paiBtn} ${agrBtn} ${ttBtn} ${notesBtn}`
       : `${_ficheSpecBadges(s)}${_aeshTxt}${s.notes ? notesBtn : ''}<button type="button" class="el-add" data-amen-sid="${s.id}" onmousedown="event.stopPropagation()" onclick="event.stopPropagation();_elAmenOpen('${s.id}', this)" title="Cocher / décocher les aménagements${s.notes ? '' : ' et ajouter des informations'}">＋ aménagement</button>`;
     const sel = selectedEleves.has(s.id) ? ' selected' : '';
-    const pos = getPos(s.id, cls);
+    const pos = _posOf[s.id];
     const posLabel = pos ? _qcmDisplayLabel(cls, pos.r, pos.c, cc) : '';
     const posInput = hasActiveRoom
       ? `<input type="text" class="pos-inp" data-sid="${s.id}" data-idx="${idx}"
@@ -23552,16 +23556,14 @@ function renderStudents() {
     const civSym   = civiliteLabel(s.civilite);
     const civBtn = `<button class="btn btn-sm" onclick="event.stopPropagation();cycleCivilite('${s.id}')" onmousedown="event.stopPropagation()" title="Civilité : ${_escAttr(civiliteFullLabel(s.civilite))} — clic pour cycler" style="background:transparent;color:${civColor};font-size:1.05em;padding:0 5px;font-weight:700;min-width:22px">${civSym}</button>`;
     // Arrivée / départ : badge visuel à côté du nom (élève futur ou parti)
-    const _td = todayKey();
     const _isFuture = !!(s.arrivalDate   && _td <  s.arrivalDate);
     const _isGone   = !!(s.departureDate && _td >= s.departureDate);
     const _inactive = _isFuture || _isGone;
-    const _fmtFr = (ymd) => { if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || ''; const [y,m,d]=ymd.split('-'); return `${d}/${m}/${y}`; };
     let _lifeBadge = '';
-    if (_isFuture) _lifeBadge = `<span title="Arrive le ${_fmtFr(s.arrivalDate)}" style="background:var(--info-bg);color:var(--link-fg);font-size:.7em;font-family:var(--font-mono);padding:1px 5px;border-radius:8px;margin-left:6px;font-weight:600">📅 ${_fmtFr(s.arrivalDate)}</span>`;
-    else if (_isGone) _lifeBadge = `<span title="Parti le ${_fmtFr(s.departureDate)}" style="background:var(--alert-bg);color:var(--alert-fg);font-size:.7em;font-family:var(--font-mono);padding:1px 5px;border-radius:8px;margin-left:6px;font-weight:600">🚪 ${_fmtFr(s.departureDate)}</span>`;
+    if (_isFuture) _lifeBadge = `<span title="Arrive le ${_fmtDateFr(s.arrivalDate)}" style="background:var(--info-bg);color:var(--link-fg);font-size:.7em;font-family:var(--font-mono);padding:1px 5px;border-radius:8px;margin-left:6px;font-weight:600">📅 ${_fmtDateFr(s.arrivalDate)}</span>`;
+    else if (_isGone) _lifeBadge = `<span title="Parti le ${_fmtDateFr(s.departureDate)}" style="background:var(--alert-bg);color:var(--alert-fg);font-size:.7em;font-family:var(--font-mono);padding:1px 5px;border-radius:8px;margin-left:6px;font-weight:600">🚪 ${_fmtDateFr(s.departureDate)}</span>`;
     // Départ PRÉVU (pas encore effectif) : on ne le voyait que dans la fiche (audit 2026-10-03, § 2.1).
-    else if (s.departureDate) _lifeBadge = `<span title="Départ prévu : dernier jour la veille du ${_fmtFr(s.departureDate)}" style="background:var(--paper-warm);color:var(--pencil);border:1px dashed var(--rule-line);font-size:.7em;font-family:var(--font-mono);padding:0 5px;border-radius:8px;margin-left:6px">🚪 part le ${_fmtFr(s.departureDate)}</span>`;
+    else if (s.departureDate) _lifeBadge = `<span title="Départ prévu : dernier jour la veille du ${_fmtDateFr(s.departureDate)}" style="background:var(--paper-warm);color:var(--pencil);border:1px dashed var(--rule-line);font-size:.7em;font-family:var(--font-mono);padding:0 5px;border-radius:8px;margin-left:6px">🚪 part le ${_fmtDateFr(s.departureDate)}</span>`;
     const _rowStyle = _inactive ? 'opacity:.55;font-style:italic' : '';
     const _cnt = (field, v, setter, lbl) => `<span class="el-cnt" onmousedown="event.stopPropagation()">
           <button type="button" tabindex="-1" onclick="${setter}('${s.id}', ${Math.max(0, (v || 0) - 1)})" aria-label="${lbl} : moins un"${v ? '' : ' disabled'}>−</button>
@@ -25009,15 +25011,16 @@ function buildCell(cls, row, col) {
     cell.draggable = !_appelMode && !_aeshGhost; // pas de drag en mode appel ni si fantôme
     cell.dataset.aeshIdx = String(aeshIdxHere);
 
+    // Même contenu en mode appel et hors appel ; seuls l'infobulle et les gestes diffèrent.
+    cell.innerHTML = `
+      <span class="cpos">N°${seatLabel(row, col, cls.configuration.cols||10)}</span>
+      <span class="aesh-ico">🧑‍🏫</span>
+      <span class="aesh-lbl">${_escAttr(_lbl)}</span>
+      ${_isAeshAbs && !_aeshGhost ? '<div style="font-size:1.3em;margin-top:2px">🚫</div>' : ''}
+    `;
     if (_appelMode) {
       // Mode appel : clic = toggle, pas de drag. Si ghost, pointer-events:none neutralise le clic.
       if (!_aeshGhost) cell.style.cursor = 'pointer';
-      cell.innerHTML = `
-        <span class="cpos">N°${seatLabel(row, col, cls.configuration.cols||10)}</span>
-        <span class="aesh-ico">🧑‍🏫</span>
-        <span class="aesh-lbl">${_escAttr(_lbl)}</span>
-        ${_isAeshAbs && !_aeshGhost ? '<div style="font-size:1.3em;margin-top:2px">🚫</div>' : ''}
-      `;
       if (_aeshGhost) {
         cell.title = `${_lbl} — pas en salle pour G${groupFilter} (n'accompagne aucun élève de ce groupe)`;
       } else {
@@ -25027,12 +25030,6 @@ function buildCell(cls, row, col) {
       return cell;
     }
 
-    cell.innerHTML = `
-      <span class="cpos">N°${seatLabel(row, col, cls.configuration.cols||10)}</span>
-      <span class="aesh-ico">🧑‍🏫</span>
-      <span class="aesh-lbl">${_escAttr(_lbl)}</span>
-      ${_isAeshAbs && !_aeshGhost ? '<div style="font-size:1.3em;margin-top:2px">🚫</div>' : ''}
-    `;
     let _absSuffix = '';
     if (_isAeshAbs && !_aeshGhost && _isPostAppelForCls(cls)) _absSuffix = `\n🚫 Absente (appel ${_appelSavedSlot.label})`;
     if (_aeshGhost) {
@@ -25198,7 +25195,7 @@ function buildCell(cls, row, col) {
       }
       const stateLbl = isAbsent ? 'absent' : lateTime ? `en retard (${lateTime})` : 'présent';
       cell.title = `${stu.prenom} ${stu.nom} — ${stateLbl}\nClic gauche = absent/présent · Clic droit ou appui long = retard (heure d'arrivée)`;
-      cell.innerHTML = `
+      cell.innerHTML = _planTrombi() ? _trombiCellHTML(stu, isAbsent, lateTime) : `
         <span class="cpos">N°${seatLabel(row,col,cls.configuration.cols||10)}</span>
         ${(() => {
           // Groupe et heure d'arrivée dans la rangée de puces : hors du flux, le badge de
@@ -25211,7 +25208,6 @@ function buildCell(cls, row, col) {
         <div class="cn${_delegueNameCls(stu)}">${_escAttr(stu.prenom)}<br><span class="cn-nom">${_escAttr(stu.nom)}</span></div>
         ${_cellPhotoHTML(stu.id)}
         ${isAbsent ? '<div style="font-size:1.4em;margin-top:2px">🚫</div>' : ''}`;
-      if (_planTrombi()) cell.innerHTML = _trombiCellHTML(stu, isAbsent, lateTime);
       return cell;
     }
 
@@ -25343,7 +25339,7 @@ function buildCell(cls, row, col) {
 
   // Mode trombinoscope (bouton 📷, 3ᵉ état) : la case ne garde que photo, prénom et nom. Les
   // écouteurs posés sur la case (glisser, clic droit, appel) restent ; seuls ses boutons internes partent.
-  if (stu && _planTrombi() && !cell.classList.contains('em')) {
+  if (stu && _planTrombi()) {
     const post = _isPostAppelForCls(cls);
     cell.innerHTML = _trombiCellHTML(stu, post && _absentToday.has(stu.id), post && !_absentToday.has(stu.id) ? _lateToday.get(stu.id) : null);
   }
@@ -27041,14 +27037,6 @@ function _renderPairsDiagram(cls) {
 
   const blocks = clusters.map((cluster, idx) => {
     const N = cluster.length;
-    // Compte les paires dans ce cluster
-    const seenPairs = new Set();
-    for (const sid of cluster) {
-      for (const nb of (adj.get(sid) || [])) {
-        const pk = [sid, nb].sort().join('|');
-        seenPairs.add(pk);
-      }
-    }
     // Layout : 2 élèves → ligne horizontale ; 3+ → cercle.
     // Le rayon est calculé pour garantir un espacement angulaire minimum entre nœuds
     // (la circonférence ≥ N × espacement_min), donc le diagramme grandit avec N.
@@ -27083,7 +27071,7 @@ function _renderPairsDiagram(cls) {
 
     // Lignes : une par paire (dédupliquée). Trait plus épais quand peu de paires
     // dans le cluster pour mieux ressortir ; plus fin quand le graphe est dense.
-    const drawn = new Set();
+    const drawn = new Set();   // paires du groupe, chacune tracée une fois — leur nombre sert au sous-titre
     let lines = '';
     const lineWidth = N <= 4 ? 3 : N <= 8 ? 2.5 : 2;
     for (const sid of cluster) {
@@ -27101,7 +27089,7 @@ function _renderPairsDiagram(cls) {
 
     // Nœuds : cercle + texte. Affiche prénom + initiale du nom à l'intérieur du cercle ;
     // nom de famille en-dessous (extérieur) pour que ça reste lisible.
-    const fontSize     = NODE_R >= 28 ? 12 : 11;
+    const fontSize     = 12;
     const fontSizeName = 10;
     const nodes = cluster.map(sid => {
       const p = pos[sid];
@@ -27135,7 +27123,7 @@ function _renderPairsDiagram(cls) {
       </g>`;
     }).join('');
 
-    const subtitle = `${N} élève${N > 1 ? 's' : ''} · ${seenPairs.size} paire${seenPairs.size > 1 ? 's' : ''}`;
+    const subtitle = `${N} élève${N > 1 ? 's' : ''} · ${drawn.size} paire${drawn.size > 1 ? 's' : ''}`;
     return `<div class="pdiag-cluster" style="display:inline-block;margin:0 10px 10px 0;padding:6px 8px;border-radius:6px;vertical-align:top">
       <div class="pdiag-cluster-title" style="font-size:.78em;margin-bottom:2px;font-weight:600">Groupe ${idx + 1} <span class="pdiag-cluster-sub" style="font-weight:normal">— ${subtitle}</span></div>
       <svg width="${W}" height="${H}" style="display:block">${lines}${nodes}</svg>
@@ -29484,9 +29472,6 @@ function renderQcmcam() {
     </div>`;
   }
 
-  // Plan visuel : grille vue prof avec n° QCMcam sur chaque place (salle active uniquement)
-  const planHTML = _buildQcmPlanHTML(cls, cls.activeRoom);
-
   // ── Numérotation (rangée 1), bandeau de synthèse, Plan / Liste (v2.101.0) ──
   const stratTxt = !qcm ? '' : qcm.strategy === 'lisible-10' ? 'numérotation lisible (rangée × 10 + place)'
     : qcm.strategy === 'lisible-20' ? 'numérotation lisible (rangée × 20 + place)' : 'numérotation séquentielle (1, 2, 3…)';
@@ -29522,7 +29507,7 @@ function renderQcmcam() {
     ${exclBanner}
     ${synth}
     ${viewbar}
-    ${_qcmView === 'list' ? listHTML : planHTML + naHTML}
+    ${_qcmView === 'list' ? listHTML : _buildQcmPlanHTML(cls, cls.activeRoom) + naHTML /* plan : salle active, construit seulement s'il est affiché */}
   `;
 }
 var _qcmView = (function () { try { return localStorage.getItem('planClasse_qcmView') || 'plan'; } catch (e) { return 'plan'; } })();
@@ -31036,7 +31021,8 @@ function _reuDetailHTML(r, t) {
   let res = '';
   if (evalOn) {
     const means = new Map();
-    for (const x of _bilanSidsFor(cls, per)) { const m = _computeStudentMeanForPeriod(cid, x, per, did); if (m != null) means.set(x, m); }
+    const perSids = _bilanSidsFor(cls, per);   // les mêmes pour chaque devoir de la période
+    for (const x of perSids) { const m = _computeStudentMeanForPeriod(cid, x, per, did); if (m != null) means.set(x, m); }
     const m = means.get(sid) ?? _computeStudentMeanForPeriod(cid, sid, per, did);
     const cm = means.size ? [...means.values()].reduce((a, b) => a + b, 0) / means.size : null;
     const rank = m != null ? 1 + [...means.values()].filter(v => _meanRound(v) > _meanRound(m) + 0.0005).length : null;
@@ -31054,7 +31040,7 @@ function _reuDetailHTML(r, t) {
       const bg = v != null ? _noteColor(v, 20) : null;
       const note = v != null ? `<span class="rw-note"${bg ? ` style="background:${bg};color:${_contrastTextColor(bg)}"` : ''}>${_fmtNote(v)}</span>`
         : why === 'A' ? `<span class="rw-code" title="Absent">${_esc(_codeA())}</span>` : why === 'NN' ? `<span class="rw-code" title="Non noté">${_esc(_codeNN())}</span>` : dash;
-      const ecm = _rwEvalClassMean(ev, _bilanSidsFor(cls, ev.periode || ''));
+      const ecm = _rwEvalClassMean(ev, perSids);
       const diag = ev.countsForMean === false ? ' <span class="rw-tag" title="Ne compte pas dans la moyenne">diag.</span>' : '';
       const fac = ev.facultative?.active ? ' <span class="rw-tag" title="Évaluation facultative">★</span>' : '';
       const adj = _evalNoteAdjustInfo(ev, sid).changed ? ' <span title="Note ajustée (sanction / bonification)">⚖</span>' : '';
@@ -34580,7 +34566,6 @@ function renderMattPlan() {
     if (grid) grid.innerHTML = '';
     return;
   }
-  // Titre : Classe · Salle · Horaire (créneau ou date+heure)
   const salle = S.salles?.[cls.activeRoom];
   const salleNom = salle?.nom || '(salle inconnue)';
   // Horaire : créneau si défini, sinon date + heure approximative depuis ts
@@ -34608,7 +34593,7 @@ function renderMattPlan() {
   if (titleEl) titleEl.innerHTML = `🖼 Appel du ${_escAttr(dateLong)}`;
   if (subEl) {
     const nA = v.absentsSet.size, nR = v.retardsMap.size;
-    const parts = [_escAttr(cls.nom)]; if (grpLbl) parts.push(grpLbl); if (salleNom) parts.push(_escAttr(salleNom)); if (horaire) parts.push(_escAttr(horaire));
+    const parts = [_escAttr(cls.nom)]; if (grpLbl) parts.push(grpLbl); parts.push(_escAttr(salleNom)); if (horaire) parts.push(_escAttr(horaire));
     parts.push(nA ? `<span class="att-pa">🚫 ${nA}</span>` : '<span class="att-ok">✓ aucun absent</span>');
     if (nR) parts.push(`<span class="att-pr">⏰ ${nR}</span>`);
     subEl.innerHTML = parts.join(' · ');
@@ -34656,15 +34641,13 @@ function renderMattPlan() {
   // On utilise le snap UNIQUEMENT si la salle de l'appel correspond à la salle affichée — sinon
   // on n'a pas de référence cohérente et on retombe sur l'état actuel.
   const _room = cls.rooms?.[cls.activeRoom];
-  let _aeshSeating, _aeshTotal, _aeshUsingFallback;
+  let _aeshSeating, _aeshTotal;
   if (v.aeshSeatingSnap && (!v.aeshSalleIdSnap || v.aeshSalleIdSnap === cls.activeRoom)) {
     _aeshSeating = v.aeshSeatingSnap;
     _aeshTotal   = v.aeshCountSnap || 0;
-    _aeshUsingFallback = false;
   } else {
     _aeshSeating = (_room && _room.aeshSeating) || {};
-    _aeshTotal   = (_room && _room.aeshCount)   || 0;
-    _aeshUsingFallback = true; // ancien record ou salle changée → position actuelle
+    _aeshTotal   = (_room && _room.aeshCount)   || 0;   // ancien record ou salle changée → position actuelle
   }
   const _aeshAtKeyMap = {};
   for (const idxStr of Object.keys(_aeshSeating)) {
@@ -35702,7 +35685,6 @@ function printElevesList() {
   setTimeout(() => { window.print(); document.title = _ot; pa.style.display = 'none'; }, 200);
 }
 
-// Imprime un plan VIDE (cases vides) — format paysage
 // Imprime un bilan de toutes les classes configurées (détail par classe + récap par niveau).
 // Format portrait, adapté à un document de gestion (rentrée scolaire, photocopies, etc.).
 function printClassesBilan() {
@@ -46727,8 +46709,8 @@ function _lsKeyList(rows) {
   return out.join(', ');
 }
 
-function _lsLegacyFound() {
-  return _lsKeyBreakdown().filter(r => LS_LEGACY_KEYS.includes(r.key) && r.bytes > 1024);
+function _lsLegacyFound(keys) {
+  return (keys || _lsKeyBreakdown()).filter(r => LS_LEGACY_KEYS.includes(r.key) && r.bytes > 1024);
 }
 
 // Suppression des anciennes clés — destructif, donc confirmation explicite + rappel
@@ -46855,7 +46837,7 @@ async function _renderStorageGauge(force) {
     if (other.length) compo += ` ${_fmtBytes(tot(other))} appartiennent à un autre outil servi depuis la même adresse — la mémoire locale est partagée par origine, pas par page : ${_lsKeyList(other)}.`;
   }
   // Poids mort d'anciennes versions du stockage : signalé avec l'action pour le libérer.
-  const legacy = _lsLegacyFound();
+  const legacy = _lsLegacyFound(keys);
   if (legacy.length) {
     const lt = legacy.reduce((n, r) => n + r.bytes, 0);
     compo += `<br><span style="color:var(--warn-fg);font-weight:600">⚠️ ${_fmtBytes(lt)} sont occupés par d'anciennes versions du stockage`
@@ -47100,18 +47082,9 @@ function _defaultPercentsForNb(n) {
 function _evalPrefsRenderAll(prefs) {
   const nb = prefs.nbLevels || 4;
   // Étend si trop court (fallback couleurs/points par défaut pour nbLevels grand)
-  while ((prefs.maitriseColors || []).length < nb) {
-    prefs.maitriseColors = _defaultColorsForNb(nb);
-    break;
-  }
-  while ((prefs.maitrisePoints || []).length < nb) {
-    prefs.maitrisePoints = _defaultPointsForNb(nb);
-    break;
-  }
-  while ((prefs.thresholdPercents || []).length < nb - 1) {
-    prefs.thresholdPercents = _defaultPercentsForNb(nb);
-    break;
-  }
+  if ((prefs.maitriseColors || []).length < nb) prefs.maitriseColors = _defaultColorsForNb(nb);
+  if ((prefs.maitrisePoints || []).length < nb) prefs.maitrisePoints = _defaultPointsForNb(nb);
+  if ((prefs.thresholdPercents || []).length < nb - 1) prefs.thresholdPercents = _defaultPercentsForNb(nb);
   // ── Jeu de couleurs des niveaux ──
   const _cset = (prefs.colorSet && (prefs.colorSet === 'custom' || _colorSetById(prefs.colorSet))) ? prefs.colorSet
               : (prefs.maitriseColorsAuto ? 'classic' : 'custom');
@@ -48057,7 +48030,7 @@ function _computeStudentEvalNote(evalObj, sid) {
 // `fn(mn, n)` n'est appelée ni pour une question retirée à cet élève (aménagement,
 // `excluded`), ni pour une question non faite par sa classe, ni pour une case 'NN', 'A', vide
 // ou illisible. Source UNIQUE de ce filtre — la note, la somme d'un exercice, le total brut et
-// les niveaux de compétence le partagent (six copies à tenir alignées à la main jusqu'en 2.180.0).
+// les niveaux de compétence le partagent (six copies à tenir alignées à la main jusqu'en 2.179.0).
 function _evalEachScoredQuestion(ev, sid, fn) {
   const st = ev.notes?.[sid];
   const values = st?.values || {};
@@ -48324,17 +48297,18 @@ function _evalListToggleReverseType() {
   renderEvalNotes();
 }
 // Cycle 3 états du groupement par période : asc → desc → off → asc
-function _evalListCyclePeriodGroup() {
-  let cur = 'asc';
+// Regroupement des devoirs par période, réglage de la machine : 'asc' (défaut) | 'desc' | 'off'.
+// L'ancienne clé booléenne (…GroupByPeriod = '0') est encore lue : rien ne l'efface.
+function _evalListPeriodGroupMode() {
   try {
     const v = localStorage.getItem('planClasse_evalListPeriodGroup');
-    if (v === 'asc' || v === 'desc' || v === 'off') cur = v;
-    else {
-      const legacy = localStorage.getItem('planClasse_evalListGroupByPeriod');
-      if (legacy === '0') cur = 'off';
-    }
+    if (v === 'asc' || v === 'desc' || v === 'off') return v;
+    if (localStorage.getItem('planClasse_evalListGroupByPeriod') === '0') return 'off';
   } catch (e) {}
-  const next = { asc: 'desc', desc: 'off', off: 'asc' }[cur];
+  return 'asc';
+}
+function _evalListCyclePeriodGroup() {
+  const next = { asc: 'desc', desc: 'off', off: 'asc' }[_evalListPeriodGroupMode()];
   try { localStorage.setItem('planClasse_evalListPeriodGroup', next); } catch (e) {}
   renderEvalNotes();
 }
@@ -48569,16 +48543,7 @@ function renderEvalNotes() {
   // Toggle "Grouper par période" — 3 états : 'asc' (S1 → S2), 'desc' (S2 → S1),
   // 'off' (non groupé). Actif uniquement en mode Toutes (periode === '') avec
   // ≥ 2 périodes disponibles. Migration de l'ancienne clé '1'/'0' → 'asc'/'off'.
-  const periodGroupMode = (() => {
-    try {
-      const v = localStorage.getItem('planClasse_evalListPeriodGroup');
-      if (v === 'asc' || v === 'desc' || v === 'off') return v;
-      // fallback : ancienne clé booléenne
-      const legacy = localStorage.getItem('planClasse_evalListGroupByPeriod');
-      if (legacy === '0') return 'off';
-      return 'asc';
-    } catch (e) { return 'asc'; }
-  })();
+  const periodGroupMode = _evalListPeriodGroupMode();
   const _perOrderEv = _periodeOptions().map(o => o.code);
   const _perIdxEv = (p) => { const i = _perOrderEv.indexOf(p); return i < 0 ? 999 : i; };
   const _showPerToggle = (periode === '' && _perOrderEv.length > 1);
@@ -51928,6 +51893,11 @@ function _evalTableurRender() {
   if (ev.type === 'D') { _evalTableurRenderD(ev, cls); return; }
 
   const sids = _evalTableurSortedSids(cls);
+  // Sommes, note et niveaux d'un élève : lus par sa ligne, puis par le pied du tableau.
+  const exoSumOf = _renderMemo((sid, gid) => _computeStudentExoSum(ev, sid, gid));
+  const brutOf = _renderMemo(sid => _computeStudentNoteBrut(ev, sid));
+  const noteOf = _renderMemo(sid => _computeStudentEvalNote(ev, sid));
+  const levelOf = _renderMemo((sid, cid) => _evalStudentLevelForComp(ev, sid, cid));
   const wrap = document.getElementById('meval-tableur-wrap');
 
   // Ordonne les questions par exercice pour Type C (regroupement de colonnes contiguës).
@@ -52069,7 +52039,6 @@ function _evalTableurRender() {
     // ont des codes plus longs Q1.1, Q2.3 et des barèmes plus variés).
     const thWidth = isTypeC ? 'min-width:70px;width:70px' : 'min-width:104px';
     const labelMaxWidth = isTypeC ? '60px' : '54px';
-    const maxInpWidth = isTypeC ? '40px' : '40px';
     const exoBoundary = exoBoundarySet.has(ci) ? 'border-left:2px solid var(--ink-blue-soft);' : '';
     // Type C : code · barème · compétence empilés verticalement (3 lignes).
     // Type A : code + barème sur la même ligne (compact, pas de compétence).
@@ -52083,7 +52052,7 @@ function _evalTableurRender() {
           <input type="number" min="0" max="100" step="0.5" value="${mn.max ?? 1}" data-mnid="${_esc(mn.id)}" data-field="max"
                  oninput="_tableurEditMn(this)"
                  class="no-spinner"
-                 style="width:${maxInpWidth};padding:1px 1px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);text-align:center;font-size:.78em"
+                 style="width:40px;padding:1px 1px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);text-align:center;font-size:.78em"
                  title="Maximum de points">
         </div>`
       : `<div style="display:flex;align-items:center;justify-content:center;gap:1px;flex-wrap:nowrap">
@@ -52095,7 +52064,7 @@ function _evalTableurRender() {
           <input type="number" min="0" max="99" step="0.5" value="${mn.max ?? 1}" data-mnid="${_esc(mn.id)}" data-field="max"
                  oninput="_tableurEditMn(this)"
                  class="no-spinner"
-                 style="width:${maxInpWidth};padding:1px 1px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);text-align:center;font-size:.78em"
+                 style="width:40px;padding:1px 1px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);text-align:center;font-size:.78em"
                  title="Maximum de points">
         </div>`;
     html += `<th class="meval-mn-head" style="padding:2px 2px;border-bottom:2px solid var(--rule-line);text-align:center;${thWidth};font-family:var(--font-mono);font-weight:600;background:var(--paper-warm);position:relative;${exoBoundary}" title="${_esc(tooltip)}${mnDate ? ' · ' + _fmtDateFr(mnDate) : ''}" oncontextmenu="event.preventDefault();_tableurMnContextMenu(event,'${_esc(mn.id)}')">
@@ -52232,7 +52201,7 @@ function _evalTableurRender() {
     // (même ordre personnalisé que le sous-en-tête : exoTotalsGroups)
     if (isTypeC && exoTotalsGroups.length > 0) {
       exoTotalsGroups.forEach((g, gi) => {
-        const sum = _computeStudentExoSum(ev, sid, g.id);
+        const sum = exoSumOf(sid, g.id);
         const max = exoMaxes[g.id || '__orphans__'] || 0;
         const sbg = (sum != null && max > 0) ? _noteColor(sum, max) : '';
         const sCol = sbg ? _contrastTextColor(sbg) : 'var(--ink-blue)';
@@ -52247,12 +52216,12 @@ function _evalTableurRender() {
     const mkNoteBody = (lead) => {
       let h = '';
       if (showBruteCol) {
-        const brut = _computeStudentNoteBrut(ev, sid);
+        const brut = brutOf(sid);
         const bbg = (brut != null) ? _noteColor(brut, maxBrut) : '';
         const bCol = bbg ? _contrastTextColor(bbg) : 'var(--ink-blue)';
         h += `<td data-row-brute="1" data-row-brute-max="${maxBrut}" class="meval-cell-note" style="padding:3px 8px;border-bottom:1px solid var(--rule-line-soft);text-align:center;font-family:var(--font-mono);font-weight:700;font-size:.92em;background:${bbg || 'var(--paper-warm)'};color:${bCol};${lead}" title="Total brut sur ${maxBrut}">${brut != null ? _fmtNote(brut) : '—'}</td>`;
       }
-      const total = _computeStudentEvalNote(ev, sid);
+      const total = noteOf(sid);
       const disp = _studentNoteDisplay(ev, sid);
       let totalBg;
       if (disp.kind === 'num') totalBg = _noteColor(total, ev.noteMax);
@@ -52268,7 +52237,7 @@ function _evalTableurRender() {
       if (!hasComps) return '';
       let h = '';
       inlineComps.forEach((c, i) => {
-        const niv = _evalStudentLevelForComp(ev, sid, c.id);
+        const niv = levelOf(sid, c.id);
         const bl = i === 0 ? lead : 'border-left:1px solid var(--rule-line-soft);';
         h += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};${bl}" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement)">${_compPillHTML(niv)}</td>`;
       });
@@ -52301,7 +52270,7 @@ function _evalTableurRender() {
   // Type C avec exos : stats Σ par exo regroupées en footer (ordre personnalisé)
   if (isTypeC && exoTotalsGroups.length > 0) {
     exoTotalsGroups.forEach((g, gi) => {
-      const sumsExo = sids.map(sid => _computeStudentExoSum(ev, sid, g.id)).filter(v => typeof v === 'number');
+      const sumsExo = sids.map(sid => exoSumOf(sid, g.id)).filter(v => typeof v === 'number');
       const borderLeft = gi === 0 ? 'border-left:2px solid var(--ink-blue-soft);' : 'border-left:1px dashed var(--rule-line);';
       const exoMax = (ev.miniNotes || []).filter(m => m.exerciceId === g.id && !_subSkippedFor(m, cls.id)).reduce((s, m) => s + (m.max || 0), 0);
       html += `<td data-stat-exo="${_esc(g.id || '__orphans__')}" style="padding:4px 6px;text-align:center;vertical-align:top;background:var(--paper-deep);${borderLeft}">${_statsCellHTML(sumsExo, { format: v => _fmtNote(v), noteMax: exoMax })}</td>`;
@@ -52311,11 +52280,11 @@ function _evalTableurRender() {
   const mkNoteFoot = (lead) => {
     let h = '';
     if (showBruteCol) {
-      const brutVals = sids.map(sid => _computeStudentNoteBrut(ev, sid)).filter(v => typeof v === 'number');
+      const brutVals = sids.map(sid => brutOf(sid)).filter(v => typeof v === 'number');
       h += `<td data-stat-brute="1" data-stat-brute-max="${maxBrut}" style="padding:4px 8px;vertical-align:top;background:var(--paper-warm);${lead}">${_statsCellHTML(brutVals, { fullStats: true, halfMax: maxBrut / 2, noteMax: maxBrut })}</td>`;
     }
     const totals = sids.map(sid => {
-      const raw = _computeStudentEvalNote(ev, sid);
+      const raw = noteOf(sid);
       return raw == null ? null : _roundNoteToGranularity(raw, ev);
     }).filter(v => v != null);
     h += `<td data-stat-total="1" style="padding:4px 8px;vertical-align:top;background:var(--paper-warm);${showBruteCol ? '' : lead}">${_statsCellHTML(totals, { fullStats: true, halfMax: (ev.noteMax || 20) / 2, noteMax: ev.noteMax || 20 })}</td>`;
@@ -52325,7 +52294,7 @@ function _evalTableurRender() {
     if (!hasComps) return '';
     let h = '';
     inlineComps.forEach((c, i) => {
-      const vals = sids.map(sid => _evalStudentLevelForComp(ev, sid, c.id)).filter(v => typeof v === 'number');
+      const vals = sids.map(sid => levelOf(sid, c.id)).filter(v => typeof v === 'number');
       const bl = i === 0 ? lead : 'border-left:1px solid var(--rule-line-soft);';
       h += `<td data-stat-comp="${_esc(c.id)}" style="padding:4px 6px;text-align:center;vertical-align:top;background:var(--paper-warm);${bl}">${_statsCellHTML(vals, { format: v => v.toFixed(1), compLevels: true })}</td>`;
     });
@@ -54895,6 +54864,9 @@ function _evalTableurRenderB(ev, cls) {
   }
 
   const sids = _evalTableurSortedSids(cls);
+  // Note et niveaux d'un élève : lus par sa ligne, puis par le pied du tableau.
+  const note20Of = _renderMemo(sid => _evalNoteSur20Rounded(ev, sid));
+  const levelOf = _renderMemo((sid, cid) => _evalStudentLevelForComp(ev, sid, cid));
   const colors = _maitriseColors();
 
   // Calcule le nombre total de colonnes (somme des comps par passation)
@@ -55051,7 +55023,7 @@ function _evalTableurRenderB(ev, cls) {
     }
     // Note finale /20 (calculée via _evalNoteSur20Rounded → granulométrie respectée)
     {
-      const note20 = _evalNoteSur20Rounded(ev, sid);
+      const note20 = note20Of(sid);
       const bg = (note20 != null) ? _noteColor(note20, 20) : '';
       const col = bg ? _contrastTextColor(bg) : 'var(--ink-blue)';
       const _tipB = _evalNoteTipB(ev, sid);
@@ -55063,7 +55035,7 @@ function _evalTableurRenderB(ev, cls) {
     // mode Sobriété, et c'est aussi ce que repose _evalTableurRefreshRowDerived à la
     // saisie (un aplat ici faisait basculer la colonne d'un rendu à l'autre).
     for (const c of inlineCompsB) {
-      const niv = _evalStudentLevelForComp(ev, sid, c.id);
+      const niv = levelOf(sid, c.id);
       html += `<td data-row-comp="${_esc(c.id)}" class="meval-cell-comp" style="padding:3px 5px;border-bottom:1px solid var(--rule-line-soft);text-align:center;background:${bgRow};border-left:1px solid var(--rule-line-soft)" title="Niveau atteint sur ${_esc(c.code)} (calculé automatiquement)">${_compPillHTML(niv)}</td>`;
     }
     // Cellule Remarque (par élève)
@@ -55099,14 +55071,14 @@ function _evalTableurRenderB(ev, cls) {
   // Stats μ de la Note /20 (pastille colorée sur la valeur, fond cellule neutre)
   {
     const noteVals = sids
-      .map(sid => _evalNoteSur20Rounded(ev, sid))
+      .map(sid => note20Of(sid))
       .filter(v => typeof v === 'number' && Number.isFinite(v));
     html += `<td data-stat-b-note="1" style="padding:4px 6px;text-align:center;background:var(--paper-warm);border-left:2px solid var(--ink-blue-soft)">${_statsCellHTML(noteVals, { fullStats: true, halfMax: 10, noteMax: 20 })}</td>`;
   }
   // μ par compétence évaluée (niveau moyen) — pastille couleur niveau 1-4
   for (const c of inlineCompsB) {
     const lvls = sids
-      .map(sid => _evalStudentLevelForComp(ev, sid, c.id))
+      .map(sid => levelOf(sid, c.id))
       .filter(v => typeof v === 'number' && Number.isFinite(v));
     html += `<td data-stat-comp="${_esc(c.id)}" style="padding:4px 6px;text-align:center;background:var(--paper-warm);border-left:1px solid var(--rule-line-soft)" title="Niveau moyen sur ${_esc(c.code)}">${_statsCellHTML(lvls, { format: v => v.toFixed(1), compLevels: true })}</td>`;
   }
@@ -55638,6 +55610,9 @@ function _evalTableurRenderD(ev, cls) {
   const wrap = document.getElementById('meval-tableur-wrap');
   if (!wrap) return;
   const sids = _evalTableurSortedSids(cls);
+  // Note et niveaux d'un élève : lus par sa ligne, puis par le pied du tableau.
+  const noteOf = _renderMemo(sid => _computeStudentEvalNote(ev, sid));
+  const levelOf = _renderMemo((sid, cid) => _typeDCompLevel(ev, sid, cid));
   const nb = _typeDPointsTable(ev).length;
   ev.exercices = ev.exercices || [];
   ev.miniNotes = ev.miniNotes || [];
@@ -55801,14 +55776,13 @@ function _evalTableurRenderD(ev, cls) {
       html += `<td class="d-exo-sum" data-exokey="${_esc(g.key)}" style="padding:3px 6px;border-bottom:1px solid var(--rule-line-soft);text-align:center;font-family:var(--font-mono);font-size:.85em;background:var(--paper-deep);${SEPD}" title="Points bruts / barème effectif sur ${_escAttr(g.label)}">${pe ? _fmtNote(pe.brut) + '/' + _fmtNote(pe.max) : '—'}</td>`;
     }
     {
-      const note = _computeStudentEvalNote(ev, sid);
+      const note = noteOf(sid);
       const bg = (note != null) ? _noteColor(note, ev.noteMax || 20) : '';
       const adjXD = _evalNoteAdjustExtra(ev, sid);
       html += `<td class="meval-row-total meval-cell-note" data-sid="${_esc(sid)}"${adjXD.ctx} style="padding:3px 8px;border-bottom:1px solid var(--rule-line-soft);text-align:center;font-family:var(--font-mono);font-weight:700;font-size:.92em;background:${bg || 'var(--paper-warm)'};color:${bg ? _contrastTextColor(bg) : 'var(--ink-blue)'};${SEPD}cursor:context-menu" title="${_escAttr(_evalNoteTipD(ev, sid) + adjXD.tip)}">${note != null ? _fmtNote(note) : '—'}${adjXD.mark}</td>`;
     }
     globalComps.forEach((c, i) => {
-      const lv = _typeDCompLevel(ev, sid, c.id);
-      const bg = (lv != null) ? _typeDCellBg(lv) : '';
+      const lv = levelOf(sid, c.id);
       // Pastille, comme le bilan de compétences du Type C (_compPillHTML) : la couleur est
       // portée par .comp-pill, ce qui rend la colonne sensible au mode Sobriété — un aplat
       // de fond sur le <td> y échappait.
@@ -55840,12 +55814,12 @@ function _evalTableurRenderD(ev, cls) {
   }
   for (const g of sumExos) html += `<th class="d-foot-exo" data-exokey="${_esc(g.key)}" style="border-top:2px solid var(--rule-line)"></th>`;
   {
-    const notes = sids.map(s => _computeStudentEvalNote(ev, s)).filter(n => n != null);
+    const notes = sids.map(s => noteOf(s)).filter(n => n != null);
     const mean = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
     html += `<th class="d-foot-note" style="padding:3px 6px;text-align:center;font-family:var(--font-mono);font-weight:700;font-size:.88em;border-top:2px solid var(--rule-line);${SEPD}" title="Moyenne de classe (notes calculées uniquement)">${mean != null ? _fmtNote(mean) : '—'}</th>`;
   }
   globalComps.forEach(c => {
-    const lvs = sids.map(s => _typeDCompLevel(ev, s, c.id)).filter(l => l != null);
+    const lvs = sids.map(s => levelOf(s, c.id)).filter(l => l != null);
     const m = lvs.length ? (lvs.reduce((a, b) => a + b, 0) / lvs.length) : null;
     html += `<th class="d-foot-comp" data-cid="${_esc(c.id)}" style="padding:3px 5px;text-align:center;font-family:var(--font-mono);font-size:.82em;border-top:2px solid var(--rule-line)" title="Niveau moyen de classe sur ${_escAttr(c.code || '?')}">${m != null ? m.toFixed(1) : '—'}</th>`;
   });
@@ -57890,7 +57864,7 @@ function _computeStudentCompetenceLevel(ev, sid, cId) {
 function _evalNoteTipB(ev, sid) {
   if (!ev || ev.type !== 'B' || !ev.passations?.length) return 'Note /20 — pas de données';
   // Le calcul est fait UNE fois, par _computeStudentEvalNoteB, qui en rend le détail : l'infobulle
-  // ne fait que le mettre en phrases (elle le recalculait de son côté jusqu'en 2.180.0).
+  // ne fait que le mettre en phrases (elle le recalculait de son côté jusqu'en 2.179.0).
   const detail = { comps: new Map(), items: [] };
   _computeStudentEvalNoteB(ev, sid, detail);
   const { pts, nb: _nb, ptsMax, toPts: niveauToPts } = _noteBScale();
@@ -58707,11 +58681,9 @@ function _evalPassSaisieNextEmpty() {
 // d'origine de l'éval), puis on ne fait que rescaler — pas de second
 // arrondi qui produirait une valeur incompatible avec la note canonique.
 // Renvoie null si l'élève n'a pas de note pour cette éval.
-function _evalNoteSur20Rounded(ev, sid) {
-  const n = _computeStudentEvalNote(ev, sid);
-  if (n == null) return null;
-  return (n / (ev.noteMax || 20)) * 20;
-}
+function _evalNoteSur20Rounded(ev, sid) { return _noteSur20(ev, _computeStudentEvalNote(ev, sid)); }
+// Même règle, pour une note déjà calculée (le Bilan garde la note de chaque couple évaluation-élève).
+function _noteSur20(ev, n) { return n == null ? null : (n / (ev.noteMax || 20)) * 20; }
 
 // Discipline retenue par un calcul de période : celle passée en argument, sinon la discipline
 // courante de la classe. 'primary' / 'secondary' (anciens appelants) sont traduits en identifiant.
@@ -59383,16 +59355,10 @@ function renderBilanTab() {
   //    Toggle "🔗 Évals d'autres classes" pour masquer si besoin (défaut : affichées).
   const _hideOrphans = (() => { try { return localStorage.getItem('planClasse_bilanHideOrphans') === '1'; } catch (e) { return false; } })();
   const _ownIds = new Set(ownEvs.map(e => e.id));
-  let orphanEvs = [];
-  if (!_hideOrphans) {
-    for (const ev of Object.values(S.evaluations || {})) {
-      if (_ownIds.has(ev.id)) continue;
-      if (periode && ev.periode !== periode) continue;
-      if (ev.countsForMean === false) continue;
-      if (!_bilanChannelFilter(ev)) continue;
-      if (sids.some(sid => _studentHasAnyDataInEval(ev, sid))) orphanEvs.push(ev);
-    }
-  }
+  // Évaluation « orpheline » : celle d'une autre classe où un élève d'ici a une saisie.
+  const _isOrphanEv = ev => !_ownIds.has(ev.id) && !(periode && ev.periode !== periode) && ev.countsForMean !== false
+    && _bilanChannelFilter(ev) && sids.some(sid => _studentHasAnyDataInEval(ev, sid));
+  const orphanEvs = _hideOrphans ? [] : Object.values(S.evaluations || {}).filter(_isOrphanEv);
   const orphanIds = new Set(orphanEvs.map(e => e.id));
   let evs = ownEvs.concat(orphanEvs).sort(_cmpB);
   // État vide : classe sélectionnée mais aucune évaluation pour cette période/discipline
@@ -59411,14 +59377,14 @@ function renderBilanTab() {
   // (ordre canonique S1/S2 ou T1/T2/T3), tri sélectionné conservé à l'intérieur.
   const _perOrder = _periodeOptions().map(o => o.code);
   const _perIdx = (p) => { const i = _perOrder.indexOf(p); return i < 0 ? 999 : i; };
-  if (periode === '' && groupByPeriod && _perOrder.length > 1) {
+  const _periodGrouping = periode === '' && groupByPeriod && _perOrder.length > 1;
+  if (_periodGrouping) {
     evs = evs.slice().sort((a, b) => {
       const pd = _perIdx(a.periode) - _perIdx(b.periode);
       return pd !== 0 ? pd : _cmpB(a, b);
     });
   }
   // Marqueurs : evPeriodBreak[k] = true si l'éval k commence un nouveau bloc période
-  const _periodGrouping = periode === '' && groupByPeriod && _perOrder.length > 1;
   const evPeriodBreak = evs.map((ev, k) => k > 0 && _periodGrouping && ev.periode !== evs[k-1].periode);
   // Séparateur de période = double trait foncé avec creux clair au milieu (3 bandes via
   // box-shadow inset : foncé 0-2px · clair 2-5px · foncé 5-7px), indépendant du fond
@@ -59429,17 +59395,28 @@ function renderBilanTab() {
 
   // Notes /20 par (sid × evalId) avec granulométrie d'éval appliquée.
   // Helper global pour rester cohérent avec le calcul de moyenne.
-  const noteSur20 = (ev, sid) => _evalNoteSur20Rounded(ev, sid);
+  // Note d'un couple (évaluation, élève) : lue par la courbe de tendance, par la case et par son
+  // infobulle — calculée une seule fois par rendu.
+  const _rawMemo = new Map();
+  const rawNote = (ev, sid) => {
+    let m = _rawMemo.get(ev.id);
+    if (!m) _rawMemo.set(ev.id, m = new Map());
+    if (!m.has(sid)) m.set(sid, _computeStudentEvalNote(ev, sid));
+    return m.get(sid);
+  };
+  const noteSur20 = (ev, sid) => _noteSur20(ev, rawNote(ev, sid));
   // Liste des "périodes de synthèse" : si periode == '' (Toutes), on affiche
   // une colonne Moyenne + Rang + Remarque PAR PÉRIODE (S1, S2 ou T1/T2/T3).
   // Sinon, une seule colonne pour la période active.
   const synthPeriodes = periode === '' ? _periodeOptions().map(o => o.code) : [periode];
   // Pour chaque période : { studentMoy: Map<sid, moy>, rankMap: Map<sid, rang>, total }
   const synthData = synthPeriodes.map(perCode => {
-    const studentMoy = new Map();
+    // Un seul calcul par élève rend la moyenne ET les facultatives comptées (le hachuré des cases).
+    const studentMoy = new Map(), facCounted = new Map();
     for (const sid of sids) {
-      const m = _computeStudentMeanForPeriod(cls.id, sid, perCode, _bilanDid);
-      if (m != null) studentMoy.set(sid, m);
+      const pm = _studentPeriodMean(cls.id, sid, perCode, _bilanDid);
+      if (pm.mean != null) studentMoy.set(sid, pm.mean);
+      facCounted.set(sid, pm.counted);
     }
     // Rang "min" avec ex æquo : deux moyennes identiques À L'AFFICHAGE (arrondies
     // à la granulométrie meanGranularity) reçoivent le même rang.
@@ -59458,7 +59435,7 @@ function renderBilanTab() {
         lastMoy = mr;
       }
     });
-    return { perCode, studentMoy, rankMap, total: ranking.length };
+    return { perCode, studentMoy, facCounted, rankMap, total: ranking.length };
   });
 
   // Bandeau "Colonnes masquées" si applicable
@@ -59497,16 +59474,7 @@ function renderBilanTab() {
       // Toggle "Évals d'autres classes" — visible uniquement s'il existe au moins
       // une orpheline détectable APRÈS application du filtre discipline (sinon
       // le bouton ne sert à rien : il ne ferait rien apparaître).
-      const _hasOrphanPotential = (() => {
-        for (const ev of Object.values(S.evaluations || {})) {
-          if (_ownIds.has(ev.id)) continue;
-          if (periode && ev.periode !== periode) continue;
-          if (ev.countsForMean === false) continue;
-          if (!_bilanChannelFilter(ev)) continue;
-          if (sids.some(sid => _studentHasAnyDataInEval(ev, sid))) return true;
-        }
-        return false;
-      })();
+      const _hasOrphanPotential = _hideOrphans ? Object.values(S.evaluations || {}).some(_isOrphanEv) : orphanEvs.length > 0;
       if (_hasOrphanPotential) {
         const olbl = _hideOrphans ? '⤴ Évals d\'autres classes masquées' : '⤴ Évals d\'autres classes';
         const otip = _hideOrphans
@@ -59596,8 +59564,6 @@ function renderBilanTab() {
     if (ev.description) tip += `\n\n${ev.description}`;
     // Pastille type d'éval, cohérente avec la liste des Devoirs (eval-type-badge)
     const typePill = `<span class="eval-type-badge eval-type-${ev.type || 'A'}" style="font-size:.62em;padding:1px 5px;line-height:1.2;border-radius:8px">${ev.type || '?'}</span>`;
-    // Avec le filtre par flux actif, la pastille de canal dans l'en-tête est redondante.
-    const discPill = '';
     if (_clsHasMultipleDisciplines(cls)) {
       const _evDid = _evalDisciplineId(ev);
       const _defaultDid = _clsDefaultDisciplineId(cls);
@@ -59612,7 +59578,7 @@ function renderBilanTab() {
     const orphanMark = isOrphan ? `<span style="color:var(--warn-fg);font-weight:bold" title="${_escAttr('Évaluation d\'une autre classe' + (origin ? ' (' + origin + ')' : ''))}">⤴</span>` : '';
     const orphanHeaderBg = isOrphan ? 'background:repeating-linear-gradient(135deg,rgba(217,119,6,.07) 0,rgba(217,119,6,.07) 6px,transparent 6px,transparent 12px);' : '';
     html += `<th class="bilan-evalcell" style="padding:5px 6px;border-bottom:2px solid var(--rule-line);text-align:center;font-family:var(--font-mono);font-size:.85em;min-width:74px;${_brk}${orphanHeaderBg}" title="${_esc(tip)}">
-      <div style="display:flex;align-items:center;justify-content:center;gap:3px;font-weight:700;cursor:pointer;flex-wrap:wrap" onclick="_evalRowOpen('${_esc(ev.id)}')">${orphanMark}${typePill}${discPill}<span>${_esc(ev.nomCourt)}</span>${facStar}</div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:3px;font-weight:700;cursor:pointer;flex-wrap:wrap" onclick="_evalRowOpen('${_esc(ev.id)}')">${orphanMark}${typePill}<span>${_esc(ev.nomCourt)}</span>${facStar}</div>
       <span class="bcoef-x" aria-hidden="true">×</span><input type="number" min="0" max="100" step="0.5" value="${ev.coef ?? 1}" data-evalid="${_esc(ev.id)}"
              oninput="_bilanUpdateEvalCoef(this)"
              class="no-spinner"
@@ -59632,14 +59598,7 @@ function renderBilanTab() {
     const sep = sdIdx === 0 ? 'border-left:2px solid var(--ink-blue-soft);' : 'border-left:1px solid var(--rule-line);';
     if (!_isBilanColHidden(moyKey(sd))) {
       const moyAttr = isMulti ? `onclick="_toggleBilanCol('${moyKey(sd)}')" style="cursor:pointer;` : 'style="';
-      const _curMg = (S.evalPrefs?.meanGranularity ?? 0.01);
-      const _granLbl = _curMg === 0 ? 'toutes décimales'
-                      : _curMg === 1 ? 'entier'
-                      : _curMg === 0.5 ? 'demi-point'
-                      : _curMg === 0.25 ? 'quart de point'
-                      : _curMg === 0.1 ? 'dixième'
-                      : 'centième';
-      const _gearTitle = `Arrondi actuel : ${_granLbl}\nClic = changer (cette moyenne et les autres)`;
+      const _gearTitle = `Arrondi actuel : ${_meanGranLabel(S.evalPrefs?.meanGranularity ?? 0.01)}\nClic = changer (cette moyenne et les autres)`;
       html += `<th ${moyAttr}padding:6px 10px;border-bottom:2px solid var(--rule-line);text-align:center;font-family:var(--font-mono);min-width:80px;${sep}background:var(--paper-warm)" title="${isMulti ? 'Cliquer pour masquer cette colonne · ' : ''}Moyenne classe sur 20${suffix}">Moyenne${suffix} <span onclick="event.stopPropagation();_bilanOpenMeanGran()" title="${_escAttr(_gearTitle)}" style="cursor:pointer;font-size:.7em;color:var(--pencil);font-weight:normal;padding:0 2px">⚙</span><br><span style="font-size:.78em;color:var(--pencil);font-weight:normal">/20</span></th>`;
     }
     if (!_isBilanColHidden(rangKey(sd))) {
@@ -59680,6 +59639,11 @@ function renderBilanTab() {
     _studNotesByPer[sd.perCode] = m;
   }
   _setCurAbbrMap(sids.map(s => S.eleves[s]).filter(Boolean));
+  // Les mêmes pour toutes les lignes : arrondi de la moyenne, son libellé, mentions du conseil.
+  const _meanGran = (S.evalPrefs?.meanGranularity ?? 0.01);
+  const _roundMean = (v) => (v == null || _meanGran <= 0) ? v : Math.round(v / _meanGran) * _meanGran;
+  const _gLbl = _meanGranLabel(_meanGran);
+  const _cms = _conseilMentionsSorted();
   let _visIdx = 0;
   for (let i = 0; i < sids.length; i++) {
     const sid = sids[i];
@@ -59694,10 +59658,7 @@ function renderBilanTab() {
     // (par période de synthèse ou global selon le filtre). On précalcule l'union
     // sur les périodes de synthèse pour rester rapide.
     const facCounted = new Set();
-    for (const sd of synthData) {
-      const sub = _computeStudentFacultativeCounted(cls.id, sid, sd.perCode);
-      for (const id of sub) facCounted.add(id);
-    }
+    for (const sd of synthData) for (const id of sd.facCounted.get(sid)) facCounted.add(id);
     // Notes par éval (ordre chronologique)
     for (let k = 0; k < evs.length; k++) {
       const ev = evs[k];
@@ -59761,7 +59722,7 @@ function renderBilanTab() {
         // Note "brute" = note sur l'échelle d'origine (avant rescale /20), arrondie
         // à la granulométrie de l'éval — pour qu'elle corresponde exactement à ce qui
         // est saisi dans le tableur (pas de version flottante différente cachée).
-        const _origRounded = _roundNoteToGranularity(_computeStudentEvalNote(ev, sid), ev);
+        const _origRounded = _roundNoteToGranularity(rawNote(ev, sid), ev);
         const tipN = `${ev.nomCourt} · ${_fmtNote(n)}/20 (note : ${_fmtNote(_origRounded)} sur ${ev.noteMax ?? 20})${facTip}${_remTip}`;
         // Style fond : si facultative non comptée, on superpose les hachures sur la couleur de barème
         // et on dim la cellule (opacity .55) pour signaler "ignorée" même sur fond foncé.
@@ -59774,8 +59735,6 @@ function renderBilanTab() {
       }
     }
     // Moyenne + Rang par période de synthèse (skip si col masquée)
-    const _meanGran = (S.evalPrefs?.meanGranularity ?? 0.01);
-    const _roundMean = (v) => (v == null || _meanGran <= 0) ? v : Math.round(v / _meanGran) * _meanGran;
     synthData.forEach((sd, sdIdx) => {
       const moy = sd.studentMoy.get(sid);
       const moyDisp = _roundMean(moy);
@@ -59786,12 +59745,6 @@ function renderBilanTab() {
         if (moyDisp != null) {
           const moyBg = _noteColor(moyDisp, 20);
           const moyColor = moyBg ? _contrastTextColor(moyBg) : 'var(--ink-blue)';
-          const _gLbl = _meanGran === 0 ? 'toutes décimales'
-                      : _meanGran === 1 ? 'entier'
-                      : _meanGran === 0.5 ? 'demi-point'
-                      : _meanGran === 0.25 ? 'quart de point'
-                      : _meanGran === 0.1 ? 'dixième'
-                      : 'centième';
           // Tendance : courbe des notes de la période + écart avec la période précédente.
           const _prevM = synthData.length > 1
             ? (sdIdx > 0 ? synthData[sdIdx - 1].studentMoy.get(sid) : null)
@@ -59837,7 +59790,6 @@ function renderBilanTab() {
     });
     // Conseil de classe (mentions configurables) — 1 cellule par période
     synthData.forEach((sd, sdIdx) => {
-      const _cms = _conseilMentionsSorted();
       const active = _getConseilActive(cls.id, sid, sd.perCode);
       const btns = _cms.map(m => _conseilBtnHTML(m, active.has(m.id), cls.id, sid, sd.perCode)).join('');
       const dataActive = _cms.filter(m => active.has(m.id)).map(m => m.abbr).join('+');
@@ -59912,7 +59864,6 @@ function renderBilanTab() {
   });
   // Totaux Conseil de classe par période : compteur par mention
   synthData.forEach((sd) => {
-    const _cms = _conseilMentionsSorted();
     const counts = {};
     for (const sid of sids) {
       const active = _getConseilActive(cls.id, sid, sd.perCode);
@@ -60466,6 +60417,21 @@ let _bulletinRemarqueSaveTimer = null;
 // un collage ferait perdre du texte sans un mot.
 // ⚠️ Défaut écrit EN LITTÉRAL : ce bloc est déclaré après init(), et les bilans
 // s'affichent pendant init() — une constante `var` y vaudrait encore undefined.
+// Mémorise f(a, b) le temps d'un rendu : la même valeur sert à la ligne de l'élève, puis au pied
+// du tableau qui en fait les statistiques. À créer DANS le rendu (jamais gardé d'un rendu à l'autre).
+function _renderMemo(f) {
+  const m = new Map();
+  return (a, b) => {
+    const k = b === undefined ? a : a + '\u0001' + b;
+    if (!m.has(k)) m.set(k, f(a, b));
+    return m.get(k);
+  };
+}
+// Nom de l'arrondi de la moyenne (infobulles du Bilan des notes).
+function _meanGranLabel(mg) {
+  return mg === 0 ? 'toutes décimales' : mg === 1 ? 'entier' : mg === 0.5 ? 'demi-point'
+    : mg === 0.25 ? 'quart de point' : mg === 0.1 ? 'dixième' : 'centième';
+}
 function _remMax() {
   const v = parseInt(S?.evalPrefs?.bulletinRemMax, 10);
   return (Number.isFinite(v) && v >= 50 && v <= 5000) ? v : 600;
@@ -61113,6 +61079,9 @@ function renderRemarkWriter(focusText) {
 
   // ── Résultats
   const bilanSids = _bilanSidsFor(cls, periode);
+  // Élèves du bilan d'une période : les mêmes pour tous ses devoirs (trois périodes au plus en « Année »).
+  const sidsByPer = new Map([[periode || '', bilanSids]]);
+  const sidsOfPer = per => { if (!sidsByPer.has(per)) sidsByPer.set(per, _bilanSidsFor(cls, per)); return sidsByPer.get(per); };
   const means = new Map();
   for (const s of bilanSids) { const m = _computeStudentMeanForPeriod(cls.id, s, periode, did); if (m != null) means.set(s, m); }
   const myMean = means.get(sid) ?? _computeStudentMeanForPeriod(cls.id, sid, periode, did);
@@ -61156,7 +61125,7 @@ function renderRemarkWriter(focusText) {
     const mine = v != null ? noteCell(v)
       : why === 'A' ? `<span class="rw-code" title="Absent">${_esc(_codeA())}</span>`
       : why === 'NN' ? `<span class="rw-code" title="Non noté">${_esc(_codeNN())}</span>` : dash;
-    const cm = _rwEvalClassMean(ev, _bilanSidsFor(cls, ev.periode || ''));
+    const cm = _rwEvalClassMean(ev, sidsOfPer(ev.periode || ''));
     const diag = ev.countsForMean === false ? ' <span class="rw-tag" title="Ne compte pas dans la moyenne">diag.</span>' : '';
     const fac = ev.facultative?.active ? ' <span class="rw-tag" title="Évaluation facultative">★</span>' : '';
     const adj = _evalNoteAdjustInfo(ev, sid).changed ? ' <span title="Note ajustée (sanction / bonification)">⚖</span>' : '';
@@ -62015,7 +61984,6 @@ function renderCompetencesTab() {
   }
   // Compétences orphelines : ajoutées si au moins un élève affiché a une saisie dans
   // une éval qui les évalue (et qui n'est pas attachée à la classe courante).
-  let hasOrphanComps = false;
   if (!_hideOrphansComp) {
     for (const ev of Object.values(S.evaluations || {})) {
       if (_evalIncludesClass(ev, cls.id)) continue;
@@ -62023,7 +61991,6 @@ function renderCompetencesTab() {
       if (!_compChannelFilter(ev)) continue;
       if (ev.countsForMean === false) continue; // diagnostique : hors bilan
       if (!sidsForOrphan.some(sid => _studentHasAnyDataInEval(ev, sid))) continue;
-      hasOrphanComps = true;
       if (ev.type === 'B') {
         for (const p of (ev.passations || [])) for (const c of (p.competenceIds || [])) compIds.add(c);
       } else {
@@ -62033,7 +62000,6 @@ function renderCompetencesTab() {
   }
   const orphanCompIds = new Set([...compIds].filter(c => !ownCompIds.has(c)));
   const comps = Array.from(compIds).map(id => S.competences?.[id]).filter(Boolean);
-  comps.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
   // Regroupe par domaine du socle (ordre du référentiel, « hors socle » en dernier) pour
   // que le bandeau de domaines au-dessus des codes couvre des colonnes contiguës.
   {
@@ -62108,24 +62074,8 @@ function renderCompetencesTab() {
   //   - Période spécifique : présent pour ≥ 1 éval comptée de la période
   //     (un élève arrivé après / parti avant n'apparaît pas).
   //   - « Toutes » : critère large (actif en fin d'année ou avec une trace).
-  const _compRefDate = _periodEndDate(periode || '');
-  const sids = cls.eleves.slice()
-    .filter(sid => {
-      const stu = S.eleves[sid];
-      if (!stu) return false;
-      if (!_stuActiveInClassForPeriod(cls, sid, periode)) return false;
-      if (periode) {
-        return _stuPresentForAnyEvalInPeriod(stu, cls.id, periode)
-            || _stuHasOrphanDataInPeriod(sid, cls.id, periode);
-      }
-      return _stuActiveOn(stu, _compRefDate) || _stuHasAnyNoteInPeriod(sid, cls.id, '');
-    })
-    .sort((a, b) => {
-      const sa = S.eleves[a], sb = S.eleves[b];
-      const ka = (sa?.nom || '').toLowerCase() + '|' + (sa?.prenom || '').toLowerCase();
-      const kb = (sb?.nom || '').toLowerCase() + '|' + (sb?.prenom || '').toLowerCase();
-      return ka.localeCompare(kb, 'fr');
-    });
+  // Ce sont les élèves déjà retenus plus haut (sidsForOrphan), rangés par nom.
+  const sids = sidsForOrphan.slice().sort(_rwByName);
 
   const colors = _maitriseColors();
   // Agrégations mises en cache le temps du rendu : bandeau, lignes et pied lisent les
@@ -62314,28 +62264,17 @@ function renderCompetencesTab() {
   // Calcule pour chaque comp : la liste des niveaux saisis (par tous les élèves)
   // pour pouvoir afficher μ + tooltip détaillé.
   const compMeans = [];
-  const compLevels = [];   // tableau de listes : niveaux saisis par comp
-  const studentMoy = [];    // moyenne par élève (pour la colonne Moyenne globale)
   for (const c of comps) {
     const lvls = [];
     for (const sid of sids) {
       const agg = _agg(sid, c.id, periode);
       if (agg.levelMean != null) lvls.push(agg.levelMean);
     }
-    compLevels.push(lvls);
     if (lvls.length === 0) compMeans.push({ comp: c, mean: null, n: 0 });
     else {
       const m = lvls.reduce((a,b) => a+b, 0) / lvls.length;
       compMeans.push({ comp: c, mean: m, n: lvls.length });
     }
-  }
-  for (const sid of sids) {
-    let s = 0, n = 0;
-    for (const c of comps) {
-      const agg = _agg(sid, c.id, periode);
-      if (agg.levelMean != null) { s += agg.levelMean; n++; }
-    }
-    if (n > 0) studentMoy.push(s / n);
   }
 
   // Helper : construit le tooltip pour une distribution de niveaux 1..4
@@ -64289,24 +64228,22 @@ function _evalQcmcamRenderPreview() {
         <label title="La question passe de /${mn.max} à /${mp}"><input type="radio" name="meval-qcmcam-bareme" value="update" checked style="display:none">Passer ${_esc(mn.label)} sur ${mp}</label><label title="Garde « ${_esc(mn.label)} » à /${mn.max} intacte — utile si elle sert déjà pour d'autres classes"><input type="radio" name="meval-qcmcam-bareme" value="create" style="display:none">Créer une question /${mp}</label><label title="Les scores au-delà de /${mn.max} sont ramenés au maximum"><input type="radio" name="meval-qcmcam-bareme" value="keep" style="display:none">Garder /${mn.max}</label>
       </div>
     </div>`;
-  } else if (mp != null && mp > 0 && mp === mn.max) {
-    baremeBlock = '';
   }
 
   // Date détectée : bloc d'en-tête du fichier (v2) ou nom du fichier (v1)
   let dateBlock = '';
   const dd = _qcmcamState.detectedDate;
   if (dd) {
-    const fr = _fmtDateFr ? _fmtDateFr(dd) : dd;
+    const fr = _fmtDateFr(dd);
     const curDate = _mnDateFor(mn, cls.id);
     const sameAsCurrent = (curDate === dd);
     dateBlock = `<div class="qc-box">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex-wrap:wrap">
         <input type="checkbox" class="sw-chk" id="meval-qcmcam-apply-date" ${sameAsCurrent ? '' : 'checked'}>
         📅 Date détectée dans le ${_esc(_qcmcamState.dateSrc || 'nom du fichier')} : <strong>${_esc(fr)}</strong>
-        ${sameAsCurrent ? '<span style="color:var(--pencil)">(déjà appliquée)</span>' : `<span style="color:var(--pencil);font-size:.88em">— l'appliquer à la mini-note${curDate ? ` (remplace ${_esc(_fmtDateFr ? _fmtDateFr(curDate) : curDate)})` : ''}</span>`}
+        ${sameAsCurrent ? '<span style="color:var(--pencil)">(déjà appliquée)</span>' : `<span style="color:var(--pencil);font-size:.88em">— l'appliquer à la mini-note${curDate ? ` (remplace ${_esc(_fmtDateFr(curDate))})` : ''}</span>`}
       </label>
-      ${_qcmcamState.dateAlt ? `<div style="margin-top:4px;color:var(--danger-fg);font-size:.86em">⚠ Le nom du fichier annonce <strong>${_esc(_fmtDateFr ? _fmtDateFr(_qcmcamState.dateAlt) : _qcmcamState.dateAlt)}</strong> — c'est la date écrite par QCMcam dans le fichier qui est retenue. Vérifie que c'est bien la bonne séance.</div>` : ''}
+      ${_qcmcamState.dateAlt ? `<div style="margin-top:4px;color:var(--danger-fg);font-size:.86em">⚠ Le nom du fichier annonce <strong>${_esc(_fmtDateFr(_qcmcamState.dateAlt))}</strong> — c'est la date écrite par QCMcam dans le fichier qui est retenue. Vérifie que c'est bien la bonne séance.</div>` : ''}
     </div>`;
   }
   // Créneau détecté : horaire du fichier confronté au planning de la salle (v2),
@@ -64397,12 +64334,10 @@ function _evalQcmcamApply() {
 
   // Mode barème : update / create / keep (seulement si différent)
   const mp = _qcmcamState.maxPoints;
-  let mode = 'keep';
+  let mode = 'noop';
   if (mp != null && mp > 0 && mp !== mnSelected.max) {
     const r = document.querySelector('input[name="meval-qcmcam-bareme"]:checked');
     mode = r?.value || 'update';
-  } else {
-    mode = 'noop';
   }
 
   pushUndo();
@@ -64497,7 +64432,7 @@ function _evalQcmcamApply() {
   const parts = [`✓ ${applied} note${applied>1?'s':''} importée${applied>1?'s':''} sur "${mn.label}"`];
   if (createdNewMn) parts.push(`(nouvelle mini-note /${mn.max})`);
   else if (mode === 'update') parts.push(`(barème mis à jour : /${mn.max})`);
-  if (dateApplied) parts.push(`· 📅 ${_fmtDateFr ? _fmtDateFr(dateApplied) : dateApplied}`);
+  if (dateApplied) parts.push(`· 📅 ${_fmtDateFr(dateApplied)}`);
   if (slotApplied) parts.push(`· 🕒 ${slotApplied}`);
   if (nbAbs > 0) parts.push(`· ${nbAbs} absent${nbAbs>1?'s':''}`);
   if (nbClamp > 0) parts.push(`· ${nbClamp} clampé${nbClamp>1?'s':''}`);

@@ -121,3 +121,46 @@ Audit de non-régression des ~50 commits faits depuis la v2.146.2 : outil d'audi
 - 💡 Panneau d'aperçu masqué : les transitions CSS restent figées à leur début — `getComputedStyle` renvoie alors la couleur d'AVANT (bouton 🔒 lu « encre » au lieu de blanc). Mesurer transitions neutralisées.
 
 **Audit du 2026-12-03 (v2.175.0)** : tout à zéro dans les deux thèmes (12 onglets, 89 fenêtres fixes, 132 ouvertes par leur ouvreur, 23 impressions) après deux corrections. ⚠️ **Piège de mesure : une transition CSS n'avance pas quand le panneau d'aperçu est masqué.** Le bouton 🎨 du tableur (`btn-g` ↔ `btn-p`, transition de 0,14 s) était mesuré en cours de route à 1,9:1, même avec une attente de 250 ms ; l'outil termine maintenant les animations (`document.getAnimations().forEach(a => a.finish())`) après la bascule de sobriété. Et un redimensionnement du panneau pendant la batterie a fait remonter « ResizeObserver loop completed with undelivered notifications » dans le journal d'erreurs — avertissement bénin du navigateur, désormais ignoré par l'app (`_BENIGN_ERROR_RE`, v2.175.1), qui affichait sinon « Une erreur est survenue ».
+
+## Prouver qu'une réécriture ne change rien (v2.180.0, grande passe d'optimisation du 2026-12-11)
+
+Réécrire du code qui marche n'a de valeur que si l'on peut **prouver** que rien n'a bougé. Trois juges, du moins cher au plus cher — et **l'ancienne version sert d'arbitre**, pas le jugement de celui qui réécrit.
+
+1. **`npm test`** — la logique pure.
+2. **Différentiel dans Node, ancienne version contre nouvelle** — les deux fichiers sont chargés côte à côte par `test/harness.js` (`loadApp(chemin)`), sur la démo et sur des variantes **mutées au hasard, graine fixe** :
+   - `outils/diff-calculs.js` : chaque fonction de calcul (notes, moyennes, niveaux, agrégations, infobulles) appelée pour chaque (évaluation, élève, compétence, période) ; 842 000 valeurs comparées, `NaN`, `undefined` et exceptions compris ;
+   - `outils/diff-operations.js` : des **opérations** (redimensionner une salle, annuler / rétablir, absents pré-remplis, groupes automatiques, export, rappels) jouées des deux côtés, puis `JSON.stringify(S)` comparé. Option `--hors-correctif` : retire des deux côtés ce qu'un correctif VOULU change, pour prouver que rien d'autre ne bouge.
+3. **`outils/empreinte-rendu.js`** — un Chrome sans fenêtre joue toute la batterie d'`audit-ui.js` sur la démo (horloge figée, hasard à graine, réseau coupé) et prend l'empreinte du document à chacun des **413 états** (onglets, sous-états, fenêtres, impressions), par région, dans les deux thèmes ; `--comparer` contre l'empreinte de l'ancienne version. Mode d'emploi en tête du fichier. Options nées à l'usage :
+   - `--renommer ancien=nouveau,…` : deux fonctions jumelles devenues une seule, dont le nom figure dans un `onchange="…"` généré — à passer aux DEUX mesures ; la liste dit exactement ce qu'on a accepté ;
+   - une différence d'**espaces entre balises** (gabarit déplacé dans une fonction commune, donc ré-indenté) est signalée à part, « 🟡 ESPACES », et ne fait pas échouer ;
+   - `<sortie>.vues.json` : classes et identifiants **vus** dans le document, tous états confondus — seconde preuve pour le CSS mort.
+
+⚠️ **Ce que l'empreinte ne voit pas** : les gestionnaires d'événements (changer une date dans un menu, glisser), une impression avec un filtre de groupe actif, les états que la démo n'atteint pas, les styles calculés. D'où les différentiels d'opérations, et une relecture indépendante du différentiel de code.
+
+⚠️ **Deux exécutions de la même version doivent donner la même empreinte** — sinon l'outil ne prouve rien. À revérifier après toute retouche de l'outil (référence refaite, puis comparaison de la version à elle-même).
+
+### Passes mécaniques — ce qu'elles trouvent, et leurs faux positifs
+
+| Passe | Trouvé le 2026-12-11 | Piège rencontré |
+|---|---|---|
+| Fonctions que rien n'appelle (graphe d'appels depuis le HTML, les `onclick` générés et le premier niveau du script) | 92 fonctions, 894 lignes | un nom cité seulement par un test n'est pas « vivant » pour autant ; `loadLastFile` gardée exprès |
+| Fonctions jumelles (lignes significatives communes ≥ 40 %) | 34 couples, 484 lignes | deux jumelles ont souvent **divergé à dessein** sur un détail (titre « Plan Professeur » contre « Plan — Professeur ») : comparer l'ancien texte ligne à ligne avant de fusionner |
+| `typeof f === 'function'` devant une fonction déclarée au premier niveau | 99 gardes | toujours vraies (déclaration hissée) ; ne pas toucher celles qui visent une **variable** (`_reu`, minuteries) |
+| Variables jamais relues | 14 locales, 4 de premier niveau | `...x` (décomposition) et `[...x.querySelectorAll]` sont des LECTURES : une recherche du nom « non précédé d'un point » les rate |
+| CSS mort (classe ou identifiant cité nulle part hors de la feuille, construction dynamique `'pre-' + x` comprise) | 82 règles, 150 lignes | ce qui est dans `:not(.x)` n'est pas exigé par le sélecteur — ne retirer que le sélecteur qui EXIGE la classe morte ; un `#eaf4fb` dans `[style*="…"]` n'est pas un identifiant ; retirer une règle laisse parfois un `@media` vide et un commentaire orphelin |
+
+💡 Le dernier `<script` du fichier n'est pas forcément le script principal : la chaîne `<script` apparaît dans des gabarits. Prendre le dernier bloc `<script>…</script>` **sans attribut `src`**, comme le harnais de test.
+
+💡 Une structure tenue en **deux exemplaires** a les mêmes trous dans les deux : la liste de ce qui est indexé par place existait dans `_shiftSalleColumns` et dans `_truncateSalleRows`, et quatre structures manquaient aux deux (cf. `docs/memoire/plan-salles.md`). Fusionner d'abord, corriger ensuite — une seule fois.
+
+### Relecture par sous-agents (même passe)
+
+Les sous-agents ont servi à deux choses, jamais à écrire dans le fichier (mono-fichier : deux rédacteurs se marcheraient dessus) : une **relecture indépendante du différentiel** de code, à la recherche de régressions que les outils ne voient pas, par le modèle le plus fort ; une **lecture des 49 fonctions de plus de 100 lignes** par un modèle plus léger, qui rend des candidats (branche morte, bloc recopié, calcul refait dans une boucle). Chaque candidat est ensuite vérifié à la main et prouvé par les trois juges ci-dessus.
+
+Bilan de cette relecture : les deux relectures de régression n'ont **rien trouvé** (3,5 millions de valeurs de calcul rejouées avec d'autres mutations, 154 impressions avec filtre de groupe, AESH et tablettes, 648 listes de créneaux) ; les trois lectures de grosses fonctions ont rendu 44 candidats, dont une vingtaine appliqués — surtout des valeurs calculées deux à cinq fois dans un même rendu.
+
+⚠️ **Deux fautes commises en appliquant ces candidats, attrapées par l'empreinte et PAS par `npm test`** (aucun test ne rend un tableur) :
+- un remplacement de texte « tous les `_computeStudentEvalNote(ev, sid)` de la fonction deviennent `noteOf(sid)` » a aussi réécrit la **définition** de `noteOf`, qui s'appelait alors elle-même (« Maximum call stack size exceeded », 273 états différents). Après un remplacement en série, relire la ligne qui définit le remplaçant ;
+- **`.map(f)` passe l'indice en second argument** : `sids.map(noteOf)` appelait `noteOf(sid, 0)`, `noteOf(sid, 1)`… — résultat juste, mais clé de mémoire différente, donc mémoire jamais relue. Écrire `sids.map(s => noteOf(s))`.
+
+💡 **Ce que la mesure de vitesse a dit** (Chrome sans fenêtre, médiane de 9 à 25 rendus, démo puis démo avec quatre fois plus d'évaluations) : rien n'était lent — tout rendu sous 30 ms, enregistrement 2 ms. Mémoriser les calculs n'a presque rien changé aux tableurs (20 ms avant, 20 ms après) : leur temps est celui du navigateur qui construit le tableau, pas celui des calculs. Le gain réel est sur les écrans qui croisent élèves × évaluations : bilan des notes −8 % (−18 % en fin d'année chargée), ouverture de la fiche d'un élève divisée par deux en fin d'année. Avant d'optimiser un rendu, mesurer où part le temps.
