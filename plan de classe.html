@@ -10304,11 +10304,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.180.0';
+const APP_VERSION    = '2.180.1';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-11T14:22:14Z';
+const APP_BUILD_DATE = '2026-12-11T14:51:15Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -19006,14 +19006,12 @@ function switchClass(id, opts) {
   if (!id || !S.classes[id]) return;
   // Si on consulte un snapshot et qu'on change de classe : on quitte la consultation
   if (_viewingSnapshot && _viewingSnapshot.classId !== id) _viewingSnapshot = null;
-  // Mode appel / édition d'un appel passé / post-appel : l'état transient (_absentToday,
-  // _lateToday, _aeshAbsentToday, _editingAttendanceId, _appelSavedSlot) appartient à la
-  // classe QU'ON QUITTE. Sans ça il « fuit » sur la nouvelle classe (sids étrangers marqués
-  // absents, record d'édition pointant une autre classe → écrasement à l'enregistrement).
-  // On purge — y compris en état post-appel (_appelSavedSlot non null, _appelMode false).
-  if (id !== S.cur && (_appelMode || _editingAttendanceId || _appelSavedSlot)) {
+  // Mode appel / post-appel : l'état transient (_absentToday, _lateToday, _aeshAbsentToday,
+  // _appelSavedSlot) appartient à la classe QU'ON QUITTE. Sans ça il « fuit » sur la nouvelle
+  // classe (sids étrangers marqués absents). On purge — y compris en état post-appel
+  // (_appelSavedSlot non null, _appelMode false).
+  if (id !== S.cur && (_appelMode || _appelSavedSlot)) {
     const _oldId = S.cur;
-    _editingAttendanceId = null;
     _absentToday.clear();
     _lateToday.clear();
     if (_oldId) { const _p = _oldId + '|'; for (const k of [..._aeshAbsentToday]) if (k.startsWith(_p)) _aeshAbsentToday.delete(k); }
@@ -30901,15 +30899,15 @@ function _reuNav(d) {
 // parcourue depuis la réunion) : le reste du logiciel se place sur lui — sa classe devient
 // la classe affichée, il devient l'élève affiché du mode confidentiel, et la fiche détachée
 // (🗗) passe sur lui. Sans redessiner l'onglet Réunions (l'appelant l'a fait ou va le faire).
-// Un appel commencé (ou un appel passé en cours de correction) et des contraintes en cours de
+// Un appel commencé et des contraintes en cours de
 // saisie appartiennent à la classe du bandeau : switchClass les effacerait sans rien demander
 // (audit du 2026-11-22). Tant qu'ils sont ouverts, la classe ne suit pas le rendez-vous — dit
 // une fois par classe.
 function _reuClassBusy() {
-  if (!(_appelMode || _editingAttendanceId || _planCstrMode)) return false;
+  if (!(_appelMode || _planCstrMode)) return false;
   if (_reu.busyWarn !== S.cur) {
     _reu.busyWarn = S.cur;
-    toast(`⚠️ ${_appelMode || _editingAttendanceId ? 'Appel en cours' : 'Contraintes en cours de saisie'} en ${S.classes[S.cur]?.nom || S.cur} : la classe du bandeau ne change pas. Termine d'abord sur le Plan.`, 'warn');
+    toast(`⚠️ ${_appelMode ? 'Appel en cours' : 'Contraintes en cours de saisie'} en ${S.classes[S.cur]?.nom || S.cur} : la classe du bandeau ne change pas. Termine d'abord sur le Plan.`, 'warn');
   }
   return true;
 }
@@ -32885,7 +32883,6 @@ let _absentDate   = todayKey();     // YYYY-MM-DD lié à _absentToday/_lateToda
 let _aeshAbsentToday = new Set();
 function _aeshAbsKey(classId, salleId, idx) { return `${classId}|${salleId}|${idx}`; }
 function _aeshIsAbsent(cls, salleId, idx) { return _aeshAbsentToday.has(_aeshAbsKey(cls.id, salleId, idx)); }
-let _editingAttendanceId = null;    // si défini, on modifie un appel existant au lieu d'en créer un nouveau
 // Après enregistrement d'un appel dans un créneau : on garde l'état visuel (cellules hachurées + compteur juste)
 // jusqu'à la fin du créneau. Forme : { date: 'YYYY-MM-DD', slotId, classId, label } ou null.
 let _appelSavedSlot = null;
@@ -34002,25 +33999,8 @@ function updateAppelBanner() {
                : nA ? `${nA} absent${nA>1?'s':''}`
                : nR ? `⏰ ${nR} retard${nR>1?'s':''}`
                : '';
-  if (_editingAttendanceId) {
-    const cls = getCls();
-    const r = cls ? S.attendance?.[cls.id]?.[_editingAttendanceId] : null;
-    const label = r?.label || '(appel inconnu)';
-    banner.style.background = '#fef3c7';
-    banner.style.borderColor = '#f59e0b';
-    banner.style.color = '#78350f';
-    banner.innerHTML = `
-      <span style="font-size:1.2em">✏️</span>
-      <span style="flex:1"><strong>Modification</strong> de l'appel <em>« ${_escAttr(label)} »</em> — clic = absent/présent · clic droit = retard.${summary ? ' <strong>'+_escAttr(summary)+'</strong>.' : ''}</span>
-      <button class="btn btn-p btn-sm" onclick="openSaveAttendanceModal()">💾 Mettre à jour</button>
-      <button class="btn btn-g btn-sm" onclick="cancelEditAttendance()">❌ Annuler la modification</button>
-    `;
-  } else {
-    banner.style.background = '';
-    banner.style.borderColor = '';
-    banner.style.color = '';
-    const summary0 = summary || '✅ Tout le monde présent';
-    banner.innerHTML = `
+  const summary0 = summary || '✅ Tout le monde présent';
+  banner.innerHTML = `
       <span style="font-size:1.2em">🙋</span>
       <span style="flex:1"><strong>Mode appel</strong> — clic = absent/présent · clic droit = retard (heure d'arrivée). <strong>${summary0}</strong>.</span>
       <button class="btn btn-p btn-sm" onclick="openSaveAttendanceModal()" title="${n ? 'Enregistrer cet appel' : 'Enregistrer un appel sans absent ni retard (tout le monde présent)'}">📌 Enregistrer cet appel</button>
@@ -34028,28 +34008,6 @@ function updateAppelBanner() {
       ${(_appelUndoBackup && _appelUndoBackup.classId === getCls()?.id) ? '<button class="btn btn-g btn-sm" onclick="restoreClearedAppel()" title="Restaure les marquages effacés par ↺ Tout présent">↩ Rétablir l\'appel effacé</button>' : ''}
       <button class="btn btn-g btn-sm" onclick="toggleAppelMode()">↩ Quitter le mode appel</button>
     `;
-  }
-}
-
-// Quitte le mode édition sans sauvegarder
-function cancelEditAttendance() {
-  const cls = getCls();
-  _editingAttendanceId = null;
-  _absentToday.clear();
-  _lateToday.clear();
-  // Clear les AESH absentes rechargées pour cette classe (les autres classes restent intactes)
-  if (cls) {
-    const _prefix = cls.id + '|';
-    for (const k of [..._aeshAbsentToday]) if (k.startsWith(_prefix)) _aeshAbsentToday.delete(k);
-  }
-  _appelSavedSlot = null;
-  _appelUndoBackup = null;
-  _saveAttTransient();
-  _appelMode = false;
-  const btn = document.getElementById('btn-appel-mode');
-  if (btn) { btn.style.background=''; btn.style.color=''; btn.style.borderColor=''; }
-  renderTeacherGrid();
-  toast('Modification annulée.');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -34077,21 +34035,10 @@ function openSaveAttendanceModal() {
   lbl.dataset.manual = ''; lbl.style.display = 'none';
   const endInp = document.getElementById('msaveatt-endtime');
   if (endInp) endInp.value = '';
-  let r = null;
-  if (_editingAttendanceId) {
-    r = S.attendance?.[cls.id]?.[_editingAttendanceId];
-    if (!r) { _editingAttendanceId = null; return toast('⚠️ Appel introuvable.', 'warn'); }
-  }
-  dateInp.value = r ? (r.date || todayKey()) : todayKey();
-  document.getElementById('msaveatt-grp').value = String(r ? (r.groupe ?? 0) : (groupFilter || 0));
-  document.getElementById('msaveatt-title').textContent = r ? '📌 Mettre à jour l\'appel' : '📌 Enregistrer l\'appel';
+  dateInp.value = todayKey();
+  document.getElementById('msaveatt-grp').value = String(groupFilter || 0);
   document.getElementById('msaveatt-meta').textContent = [cls.nom, S.salles?.[cls.activeRoom]?.nom].filter(Boolean).join(' · ');
   saveAttRefreshSlots();
-  if (r) {
-    if (r.slotId) document.getElementById('msaveatt-slot').value = r.slotId;
-    lbl.value = r.label; lbl.dataset.manual = '1';
-    saveAttUpdateLabel();
-  }
   openMod('msaveatt');
 }
 function _saveAttDate(delta) {
@@ -34132,11 +34079,11 @@ function _saveAttRender() {
   const t = todayKey(), y = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return _ymd(d); })();
   document.getElementById('msaveatt-today').classList.toggle('on', dateStr === t);
   document.getElementById('msaveatt-yday').classList.toggle('on', dateStr === y);
-  // Conflit (création seulement)
+  // Conflit
   const warn = document.getElementById('msaveatt-warn');
   const go = document.getElementById('msaveatt-go');
   let html = '', replace = false;
-  if (!_editingAttendanceId && slotId) {
+  if (slotId) {
     const dup = _findExistingAttendance(cls.id, dateStr, slotId, grp);
     const n = rr => { const a = (rr.absents || []).length, b = Object.keys(rr.retards || {}).length; return `${a} absent${a > 1 ? 's' : ''}${b ? `, ${b} retard${b > 1 ? 's' : ''}` : ''}`; };
     if (dup) {
@@ -34149,7 +34096,7 @@ function _saveAttRender() {
     }
   }
   warn.innerHTML = html;
-  go.textContent = replace ? '⚠️ Remplacer l\'appel' : (_editingAttendanceId ? '💾 Mettre à jour' : '📌 Enregistrer');
+  go.textContent = replace ? '⚠️ Remplacer l\'appel' : '📌 Enregistrer';
   go.classList.toggle('btn-w', replace); go.classList.toggle('btn-p', !replace);
   document.getElementById('msaveatt-label-txt').textContent = document.getElementById('msaveatt-label').value;
 }
@@ -34260,10 +34207,8 @@ function saveAttendanceConfirm() {
 
   // Conflits : affichés dans la fenêtre avant l'enregistrement (v2.132.0). Un appel de la même
   // classe sur ce créneau est remplacé (le bouton le dit) ; ceux des autres classes sont signalés.
-  if (!_editingAttendanceId) {
-    const dup = _findExistingAttendance(cls.id, dateStr, slotId, groupe);
-    if (dup) { _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteId: dup.id }); return; }
-  }
+  const dup = _findExistingAttendance(cls.id, dateStr, slotId, groupe);
+  if (dup) { _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteId: dup.id }); return; }
 
   // Pas de conflit → save direct
   _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteId: null });
@@ -34323,11 +34268,8 @@ function _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteI
   if (!S.attendance[cls.id]) S.attendance[cls.id] = {};
 
   // Défense en profondeur : ne garde que les sids de CETTE classe — évite qu'un état
-  // transient hérité d'une autre classe (fuite post-appel) ne pollue le record. En
-  // édition, on conserve aussi les sids du record d'origine (élèves supprimés depuis,
-  // identité préservée dans r.eleves).
-  const _prevRec = _editingAttendanceId ? S.attendance[cls.id][_editingAttendanceId] : null;
-  const _sidOk = sid => cls.eleves.includes(sid) || !!(_prevRec?.eleves?.[sid]);
+  // transient hérité d'une autre classe (fuite post-appel) ne pollue le record.
+  const _sidOk = sid => cls.eleves.includes(sid);
   const absents = [..._absentToday].filter(_sidOk);
   const eleves = {};
   // Capture identité minimale pour absents et retards (utile si supprimés plus tard)
@@ -34335,10 +34277,6 @@ function _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteI
   for (const sid of allSids) {
     const stu = S.eleves[sid];
     if (stu) eleves[sid] = { nom: stu.nom, prenom: stu.prenom };
-    else {
-      const prev = _prevRec?.eleves?.[sid];
-      if (prev) eleves[sid] = { nom: prev.nom, prenom: prev.prenom };
-    }
   }
   const retards = Object.fromEntries([..._lateToday].filter(([sid]) => _sidOk(sid)));
   // AESH absentes pour CETTE classe : extrait les entrées 'classId|salleId|idx' qui matchent
@@ -34359,40 +34297,6 @@ function _doSaveAttendance({ dateStr, slotId, groupe, label, endTime, overwriteI
   // Snapshot du seating courant : on l'enregistre dans le pool dédupliqué et on garde le hash.
   // Permet de restaurer fidèlement le plan tel qu'il était au moment de l'appel, même après déplacements.
   const seatingHash = _registerSeatingSnapshot(cls.seating || {});
-
-  if (_editingAttendanceId) {
-    // UPDATE d'un record existant
-    const r = S.attendance[cls.id][_editingAttendanceId];
-    if (!r) { _editingAttendanceId = null; return toast('⚠️ Appel introuvable.', 'warn'); }
-    r.date    = dateStr;
-    r.slotId  = slotId;
-    r.groupe  = groupe;
-    r.label   = label;
-    r.absents = absents;
-    r.retards = retards;
-    r.eleves  = eleves;
-    r.aeshAbsents = aeshAbsents;
-    // En édition explicite, on NE met PAS à jour le seatingHash ni les snapshots AESH :
-    // le record reflète toujours la disposition au moment de l'appel d'origine,
-    // pas au moment où on l'édite.
-    // ts inchangé (date de création originale)
-    save();
-    closeMod2('msaveatt');
-    // Sortie du mode édition
-    _editingAttendanceId = null;
-    _absentToday.clear();
-    _lateToday.clear();
-    // Clear AESH absentes UNIQUEMENT pour cette classe
-    for (const k of [..._aeshAbsentToday]) if (k.startsWith(_prefix)) _aeshAbsentToday.delete(k);
-    _appelSavedSlot = null;
-    _saveAttTransient();
-    _appelMode = false;
-    const btn = document.getElementById('btn-appel-mode');
-    if (btn) { btn.style.background=''; btn.style.color=''; btn.style.borderColor=''; }
-    renderTeacherGrid();
-    toast(`💾 Appel "${label}" mis à jour.`);
-    return;
-  }
 
   // CRÉATION d'un nouveau record (ou écrasement d'un doublon détecté → overwriteId fourni)
   const id = overwriteId || _attId();
@@ -39100,10 +39004,9 @@ async function cleanupOldBackups() {
 function _applyReloadedData(data, f) {
   // Sort des modes de session AVANT de remplacer S : un « ✓ Valider » du mode
   // Contraintes rétablirait sinon son backup pré-reload par-dessus les données
-  // distantes ; une édition d'appel pointerait un record qui n'existe peut-être plus.
+  // distantes.
   try {
     if (typeof _planCstrMode !== 'undefined' && _planCstrMode) _planCstrExit();
-    if (typeof _editingAttendanceId !== 'undefined' && _editingAttendanceId) { _editingAttendanceId = null; _appelMode = false; }
     if (typeof _viewingSnapshot !== 'undefined' && _viewingSnapshot) _viewingSnapshot = null;
   } catch (_) {}
   // Annule les timers d'éval debouncés : leur callback tardif écrirait une frappe
@@ -45639,13 +45542,7 @@ document.addEventListener('keydown', e => {
       return;
     }
     // Mode appel actif (Plan Prof) : Esc → quitte le mode appel (équivalent du bouton ↩ Quitter)
-    // Si on est en édition d'un appel passé : annule l'édition (cancelEditAttendance) ;
-    // sinon : simple toggle.
-    if (_appelMode) {
-      if (_editingAttendanceId) cancelEditAttendance();
-      else toggleAppelMode();
-      return;
-    }
+    if (_appelMode) { toggleAppelMode(); return; }
     // Vide la sélection multi des élèves non placés si active
     if (_unplSelected && _unplSelected.size) { _unplSelectClear(); return; }
     if (typeof selectedEleves !== 'undefined' && selectedEleves.size) {
