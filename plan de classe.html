@@ -48470,6 +48470,27 @@ function _computeStudentEvalNote(evalObj, sid) {
   return _roundNoteToGranularity(_applyFinalAdjust(base, list, evalObj.noteMax), evalObj);
 }
 
+// Questions d'une éval A ou C qui COMPTENT pour un élève, chacune avec sa valeur numérique :
+// `fn(mn, n)` n'est appelée ni pour une question retirée à cet élève (aménagement,
+// `excluded`), ni pour une question non faite par sa classe, ni pour une case 'NN', 'A', vide
+// ou illisible. Source UNIQUE de ce filtre — la note, la somme d'un exercice, le total brut et
+// les niveaux de compétence le partagent (six copies à tenir alignées à la main jusqu'en 2.180.0).
+function _evalEachScoredQuestion(ev, sid, fn) {
+  const st = ev.notes?.[sid];
+  const values = st?.values || {};
+  const excluded = (Array.isArray(st?.excluded) && st.excluded.length) ? new Set(st.excluded) : null;
+  const skc = _evalStuClassId(ev, sid);
+  for (const mn of (ev.miniNotes || [])) {
+    if (excluded && excluded.has(mn.id)) continue;   // question retirée pour cet élève (aménagement)
+    if (_subSkippedFor(mn, skc)) continue;           // question non faite par sa classe
+    const v = values[mn.id];
+    if (v === 'NN' || v === 'A' || v == null || v === '') continue;
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) continue;
+    fn(mn, n);
+  }
+}
+
 function _computeStudentEvalNoteRaw(evalObj, sid) {
   if (!evalObj) return null;
   if (evalObj.type === 'B') {
@@ -48482,27 +48503,16 @@ function _computeStudentEvalNoteRaw(evalObj, sid) {
     const info = _computeStudentEvalNoteDInfo(evalObj, sid);
     return (info == null) ? null : _roundNoteToGranularity(info.note, evalObj);
   }
-  const notes = evalObj.notes?.[sid]?.values || {};
+  // Types A et C : somme des questions qui comptent, ramenée au barème de l'évaluation.
+  // Le bonus/malus déduit du texte du commentaire ne vaut QUE pour le Type A.
   const comments = evalObj.notes?.[sid]?.comments || {};
-  const excluded = evalObj.notes?.[sid]?.excluded || [];
-  const excSet = new Set(excluded);
-  const _skc = _evalStuClassId(evalObj, sid);
+  const isA = evalObj.type === 'A';
   let sumVal = 0, sumMax = 0, hasAny = false;
-  for (const mn of evalObj.miniNotes || []) {
-    if (excSet.has(mn.id)) continue;  // Question retirée pour cet élève (aménagement)
-    if (_subSkippedFor(mn, _skc)) continue;  // Question non faite par sa classe
-    const v = notes[mn.id];
-    if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) continue;
-    // Le bonus/malus déduit du texte du commentaire ne vaut QUE pour le Type A.
-    const eff = (evalObj.type === 'A')
-      ? _applyCommentsToValue(n, comments[mn.id] || [], mn.max)
-      : n;
-    sumVal += eff;
+  _evalEachScoredQuestion(evalObj, sid, (mn, n) => {
+    sumVal += isA ? _applyCommentsToValue(n, comments[mn.id] || [], mn.max) : n;
     sumMax += mn.max;
     hasAny = true;
-  }
+  });
   if (!hasAny || sumMax <= 0) return null;
   const raw = (sumVal * evalObj.noteMax) / sumMax;
   // Granulométrie appliquée à la source : tous les appelants reçoivent la
@@ -52809,44 +52819,19 @@ function _evalTableurRender() {
   wrap.innerHTML = html;
 }
 
-// Helpers Type C : somme brute par exo + somme brute totale (toutes mn confondues).
-// Exclut les saisies 'NN', 'A', vides, et les questions explicitement exclues par
-// l'élève (ev.notes[sid].excluded[]).
-function _computeStudentExoSum(ev, sid, exoId) {
-  const values = ev.notes?.[sid]?.values || {};
-  const excluded = new Set(ev.notes?.[sid]?.excluded || []);
+// Helpers Type C : somme brute des points d'un exercice, et de toute l'évaluation (null si
+// rien de saisi). Questions comptées : cf. _evalEachScoredQuestion.
+function _studentRawSum(ev, sid, keep) {
   let sum = 0, hasValue = false;
-  const _skc = _evalStuClassId(ev, sid);
-  for (const mn of (ev.miniNotes || [])) {
-    if (mn.exerciceId !== exoId) continue;
-    if (excluded.has(mn.id)) continue;
-    if (_subSkippedFor(mn, _skc)) continue;
-    const v = values[mn.id];
-    if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) continue;
+  _evalEachScoredQuestion(ev, sid, (mn, n) => {
+    if (keep && !keep(mn)) return;
     sum += n;
     hasValue = true;
-  }
+  });
   return hasValue ? sum : null;
 }
-function _computeStudentNoteBrut(ev, sid) {
-  const values = ev.notes?.[sid]?.values || {};
-  const excluded = new Set(ev.notes?.[sid]?.excluded || []);
-  let sum = 0, hasValue = false;
-  const _skc = _evalStuClassId(ev, sid);
-  for (const mn of (ev.miniNotes || [])) {
-    if (excluded.has(mn.id)) continue;
-    if (_subSkippedFor(mn, _skc)) continue;
-    const v = values[mn.id];
-    if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) continue;
-    sum += n;
-    hasValue = true;
-  }
-  return hasValue ? sum : null;
-}
+function _computeStudentExoSum(ev, sid, exoId) { return _studentRawSum(ev, sid, mn => mn.exerciceId === exoId); }
+function _computeStudentNoteBrut(ev, sid)      { return _studentRawSum(ev, sid); }
 
 // Pastille de niveau de compétence (Type C tableur). niv = nombre (1..n) ou null.
 // Rendu sous forme de badge arrondi coloré (plus reconnaissable qu'une case pleine) ;
@@ -53847,12 +53832,7 @@ function _evalListEvaluatedCompetences(ev, sortMode, classId) {
 // obtenus sur les questions liées à cette compétence et convertit en niveau 1..4.
 function _evalStudentLevelForComp(ev, sid, cid) {
   if (!ev) return null;
-  if (ev.type === 'B') {
-    const niv = _computeStudentCompetenceLevel(ev, sid, cid);
-    if (!(niv > 0)) return null;
-    return _evalCompsVoided(ev, sid) ? _voidedCompLevel() : niv;
-  }
-  if (ev.type === 'D') return _typeDCompLevel(ev, sid, cid);   // annulation déjà appliquée
+  if (ev.type === 'B' || ev.type === 'D') return _evalCompLevelRaw(ev, sid, cid);   // annulation comprise
   if (ev.type === 'C') {
     let gotPts = 0, maxPts = 0, anySaisi = false;
     const values = ev.notes?.[sid]?.values || {};
@@ -58465,6 +58445,22 @@ function _newPassationId() {
   return 'pass_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
 }
 
+// Règle « compétence évaluée plusieurs fois » (Dernier / Meilleur / récence pondérée / moyenne)
+// appliquée aux saisies d'UNE compétence : `val(e)` donne la grandeur combinée — le niveau, ou
+// ses points. ⚠️ Trie `entries` par date pour « dernière » et « récence » : l'infobulle de la
+// note affiche alors les saisies dans cet ordre.
+function _meanRuleCombine(entries, rule, val) {
+  if (rule === 'last' || rule === 'weightedRecency') entries.sort((a, b) => a.date.localeCompare(b.date));
+  if (rule === 'last') return val(entries[entries.length - 1]);
+  if (rule === 'best') return entries.reduce((m, e) => Math.max(m, val(e)), 0);
+  if (rule === 'weightedRecency') {
+    let num = 0, den = 0;
+    entries.forEach((e, i) => { const w = i + 1; num += w * val(e); den += w; });
+    return den > 0 ? num / den : 0;
+  }
+  return entries.reduce((s, e) => s + val(e), 0) / entries.length;
+}
+
 // Renvoie le niveau moyen d'un élève sur une compétence à travers toutes les
 // passations d'une éval Type B, selon la règle S.evalPrefs.meanRule.
 function _computeStudentCompetenceLevel(ev, sid, cId) {
@@ -58487,45 +58483,23 @@ function _computeStudentCompetenceLevel(ev, sid, cId) {
   }
   if (entries.length === 0) return 0;
   // Override par éval (ev.meanRule) > règle globale (S.evalPrefs.meanRule)
-  const rule = ev.meanRule || S.evalPrefs?.meanRule || 'arithmetic';
-  if (rule === 'last') {
-    entries.sort((a, b) => a.date.localeCompare(b.date));
-    return entries[entries.length - 1].niveau;
-  }
-  if (rule === 'best') {
-    return entries.reduce((m, e) => Math.max(m, e.niveau), 0);
-  }
-  if (rule === 'weightedRecency') {
-    entries.sort((a, b) => a.date.localeCompare(b.date));
-    let num = 0, den = 0;
-    entries.forEach((e, i) => { const w = i + 1; num += w * e.niveau; den += w; });
-    return den > 0 ? num / den : 0;
-  }
-  return entries.reduce((s, e) => s + e.niveau, 0) / entries.length;
+  return _meanRuleCombine(entries, ev.meanRule || S.evalPrefs?.meanRule || 'arithmetic', e => e.niveau);
 }
 
-// Calcule la note finale d'un élève sur une éval Type B en fonction des
-// passations + niveaux moyens par compétence + S.evalPrefs.maitrisePoints.
 // Construit une infobulle détaillée expliquant comment la Note /20 d'un élève
 // est calculée pour une éval Type B. Affiché au survol de la cellule "Note /20"
 // dans le tableur. Format multi-ligne.
 function _evalNoteTipB(ev, sid) {
   if (!ev || ev.type !== 'B' || !ev.passations?.length) return 'Note /20 — pas de données';
-  const pts = S.evalPrefs?.maitrisePoints || [5, 8, 15, 20];
+  // Le calcul est fait UNE fois, par _computeStudentEvalNoteB, qui en rend le détail : l'infobulle
+  // ne fait que le mettre en phrases (elle le recalculait de son côté jusqu'en 2.180.0).
+  const detail = { comps: new Map(), items: [] };
+  _computeStudentEvalNoteB(ev, sid, detail);
+  const { pts, nb: _nb, ptsMax, toPts: niveauToPts } = _noteBScale();
   const noteMax = ev.noteMax || 20;
-  const _nb = S.evalPrefs?.nbLevels || 4;
-  const ptsMax  = pts[_nb - 1] || 20;
-  const niveauToPts = (n) => {
-    if (n <= 1) return pts[0];
-    if (n >= _nb) return pts[_nb - 1];
-    const lo = Math.floor(n);
-    const t  = n - lo;
-    return pts[lo - 1] + t * (pts[lo] - pts[lo - 1]);
-  };
   const fmt = (v) => (v == null) ? '—' : (typeof v === 'number' ? _fmtNote(v) : String(v));
   const weighting = ev.weighting || 'equal';
   const meanRule = ev.meanRule || S.evalPrefs?.meanRule || 'arithmetic';
-  const _cls = S.eleves?.[sid]?.classe_id; // date de tri per-classe (cf. _passDateFor)
   const _skc = _evalStuClassId(ev, sid);
   const _passes = (ev.passations || []).filter(p => !_subSkippedFor(p, _skc));
   const _nSkip = (ev.passations || []).length - _passes.length;
@@ -58534,101 +58508,75 @@ function _evalNoteTipB(ev, sid) {
   lines.push(`Règle : ${weighting === 'perCompetence' ? 'moyenne par compétence' : (weighting === 'coef' ? 'pondérée par coef de passation' : 'équitable')} · niveau→points : ${pts.slice(0, _nb).map((p, i) => `N${i + 1}=${p}`).join(' ')} · sur ${ptsMax}, ramené à ${noteMax}/20`);
   if (_nSkip) lines.push(`⊘ ${_nSkip} passation${_nSkip > 1 ? 's' : ''} non faite${_nSkip > 1 ? 's' : ''} par sa classe — hors calcul`);
   lines.push('');
+  const perComp = weighting === 'perCompetence';
 
-  if (weighting === 'perCompetence') {
-    // Chaque entrée convertie en pts puis moyenne par compétence (selon règle),
-    // puis moyenne arithmétique des compétences.
+  if (perComp) {
+    // Chaque saisie convertie en points, puis combinée par compétence (selon la règle), puis
+    // moyenne arithmétique des compétences.
     const compIds = new Set();
     for (const p of _passes) for (const cid of _passComps(p, _skc)) compIds.add(cid);
-    let sumPts = 0, nbComps = 0;
     for (const cid of compIds) {
-      const c = S.competences?.[cid];
-      const entries = [];
-      for (const p of _passes) {
-        if (!_passComps(p, _skc).includes(cid)) continue;
-        const v = p.niveaux?.[sid]?.[cid];
-        if (typeof v === 'number' && v >= 1 && v <= _nb) entries.push({ niveau: v, date: _passDateFor(p, _cls), code: p.code || '?' });
-      }
-      if (entries.length === 0) { lines.push(`• ${c?.code || cid} : aucune saisie`); continue; }
-      let compPts;
-      if (meanRule === 'last') {
-        entries.sort((a, b) => a.date.localeCompare(b.date));
-        const e = entries[entries.length - 1];
-        compPts = niveauToPts(e.niveau);
-        lines.push(`• ${c?.code || cid} : ${entries.map(e => `${e.code}=N${e.niveau}(${niveauToPts(e.niveau)})`).join(', ')} → dernière : ${fmt(compPts)} pts`);
-      } else if (meanRule === 'best') {
-        compPts = entries.reduce((m, e) => Math.max(m, niveauToPts(e.niveau)), 0);
-        lines.push(`• ${c?.code || cid} : ${entries.map(e => `${e.code}=N${e.niveau}(${niveauToPts(e.niveau)})`).join(', ')} → meilleur : ${fmt(compPts)} pts`);
-      } else if (meanRule === 'weightedRecency') {
-        entries.sort((a, b) => a.date.localeCompare(b.date));
-        let num = 0, den = 0;
-        entries.forEach((e, i) => { const w = i + 1; num += w * niveauToPts(e.niveau); den += w; });
-        compPts = den > 0 ? num / den : 0;
-        lines.push(`• ${c?.code || cid} : ${entries.map((e, i) => `${e.code}=N${e.niveau}(${niveauToPts(e.niveau)})×${i+1}`).join(', ')} → ${fmt(compPts)} pts`);
-      } else {
-        compPts = entries.reduce((s, e) => s + niveauToPts(e.niveau), 0) / entries.length;
-        lines.push(`• ${c?.code || cid} : ${entries.map(e => `${e.code}=N${e.niveau}(${niveauToPts(e.niveau)})`).join(', ')} → moy. pts ${fmt(compPts)}`);
-      }
-      sumPts += compPts;
-      nbComps++;
+      const code = S.competences?.[cid]?.code || cid;
+      const d = detail.comps.get(cid);
+      if (!d) { lines.push(`• ${code} : aucune saisie`); continue; }
+      const list = d.entries.map((e, i) => `${e.code}=N${e.niveau}(${niveauToPts(e.niveau)})${meanRule === 'weightedRecency' ? '×' + (i + 1) : ''}`).join(', ');
+      const res = meanRule === 'last' ? `dernière : ${fmt(d.pts)} pts`
+        : meanRule === 'best' ? `meilleur : ${fmt(d.pts)} pts`
+        : meanRule === 'weightedRecency' ? `${fmt(d.pts)} pts`
+        : `moy. pts ${fmt(d.pts)}`;
+      lines.push(`• ${code} : ${list} → ${res}`);
     }
-    if (nbComps === 0) { lines.push('Aucune compétence renseignée → pas de note.'); return lines.join('\n'); }
-    const avgPts = sumPts / nbComps;
-    const note20 = (avgPts / ptsMax) * noteMax;
-    const gran = ev.granularity ?? S.evalPrefs?.defaultGranularity ?? 0;
-    const rounded = (gran > 0) ? Math.round(note20 / gran) * gran : note20;
-    lines.push('');
-    lines.push(`Moyenne des points par compétence : ${fmt(sumPts)} / ${nbComps} = ${fmt(avgPts)}/${ptsMax} pts`);
-    lines.push(`→ ${fmt(note20)}/${noteMax}${gran > 0 ? ` → arrondi granu. ${fmt(rounded)}` : ''}`);
-    return lines.join('\n');
-  }
-
-  // 'equal' ou 'coef' : toutes les saisies passations × compétences sommées
-  let sumPts = 0, sumW = 0;
-  for (const p of _passes) {
-    const w = (weighting === 'coef') ? (p.coef ?? 1) : 1;
-    if (w <= 0) continue;
-    const compIds = _passComps(p, _skc);
-    for (const cid of compIds) {
-      const v = p.niveaux?.[sid]?.[cid];
-      if (typeof v !== 'number' || v < 1 || v > _nb) continue;
-      const c = S.competences?.[cid];
-      const ptsN = niveauToPts(v);
-      sumPts += w * ptsN; sumW += w;
-      const wTxt = (weighting === 'coef' && w !== 1) ? ` × coef ${w}` : '';
-      lines.push(`• ${p.code || '?'} / ${c?.code || cid} : N${v} → ${fmt(ptsN)} pts${wTxt}`);
+    if (detail.den === 0) { lines.push('Aucune compétence renseignée → pas de note.'); return lines.join('\n'); }
+  } else {
+    // 'equal' ou 'coef' : toutes les saisies passations × compétences sommées
+    for (const it of detail.items) {
+      const wTxt = (weighting === 'coef' && it.w !== 1) ? ` × coef ${it.w}` : '';
+      lines.push(`• ${it.p.code || '?'} / ${S.competences?.[it.cid]?.code || it.cid} : N${it.niv} → ${fmt(it.pts)} pts${wTxt}`);
     }
+    if (detail.den === 0) { lines.push(`Aucune saisie 1-${_nbLevels()} → pas de note.`); return lines.join('\n'); }
   }
-  if (sumW === 0) { lines.push(`Aucune saisie 1-${_nbLevels()} → pas de note.`); return lines.join('\n'); }
-  const avgPts = sumPts / sumW;
+  const avgPts = detail.sum / detail.den;
   const note20 = (avgPts / ptsMax) * noteMax;
   const gran = ev.granularity ?? S.evalPrefs?.defaultGranularity ?? 0;
-  const rounded = (gran > 0) ? Math.round(note20 / gran) * gran : note20;
+  const arrondi = gran > 0 ? ` → arrondi granu. ${fmt(Math.round(note20 / gran) * gran)}` : '';
   lines.push('');
-  lines.push(`Somme : ${fmt(sumPts)} pts sur ${sumW} entrée${sumW > 1 ? 's' : ''} pondérée${sumW > 1 ? 's' : ''}`);
-  lines.push(`Moyenne : ${fmt(avgPts)}/${ptsMax} pts → ${fmt(note20)}/${noteMax}${gran > 0 ? ` → arrondi granu. ${fmt(rounded)}` : ''}`);
+  if (perComp) {
+    lines.push(`Moyenne des points par compétence : ${fmt(detail.sum)} / ${detail.den} = ${fmt(avgPts)}/${ptsMax} pts`);
+    lines.push(`→ ${fmt(note20)}/${noteMax}${arrondi}`);
+  } else {
+    lines.push(`Somme : ${fmt(detail.sum)} pts sur ${detail.den} entrée${detail.den > 1 ? 's' : ''} pondérée${detail.den > 1 ? 's' : ''}`);
+    lines.push(`Moyenne : ${fmt(avgPts)}/${ptsMax} pts → ${fmt(note20)}/${noteMax}${arrondi}`);
+  }
   return lines.join('\n');
 }
 
-function _computeStudentEvalNoteB(ev, sid) {
-  if (!ev?.passations || ev.passations.length === 0) return null;
+// Barème des passations (type B) : points de chaque niveau, et conversion d'un niveau — entier
+// ou non — en points, par interpolation entre deux niveaux voisins.
+function _noteBScale() {
   const pts = S.evalPrefs?.maitrisePoints || [5, 8, 15, 20];
-  const noteMax = ev.noteMax || 20;
-  const _nb = S.evalPrefs?.nbLevels || 4;
-  const ptsMax  = pts[_nb - 1] || 20;
-
-  // Convertit un niveau (1..nb possiblement non-entier) en points par interpolation
-  const niveauToPts = (n) => {
+  const nb = S.evalPrefs?.nbLevels || 4;
+  const toPts = (n) => {
     if (n <= 1) return pts[0];
-    if (n >= _nb) return pts[_nb - 1];
+    if (n >= nb) return pts[nb - 1];
     const lo = Math.floor(n);
     const t  = n - lo;
     return pts[lo - 1] + t * (pts[lo] - pts[lo - 1]);
   };
+  return { pts, nb, ptsMax: pts[nb - 1] || 20, toPts };
+}
 
+// Note d'un élève sur une éval Type B, avant arrondi (null si rien de saisi). `detail`
+// (optionnel, { comps: Map, items: [] }) reçoit de quoi EXPLIQUER le calcul : les saisies et
+// les points de chaque compétence (`comps`, pondération par compétence) ou chaque saisie
+// comptée (`items`), plus `sum` et `den`. Seule l'infobulle de la note le demande.
+function _computeStudentEvalNoteB(ev, sid, detail) {
+  if (!ev?.passations || ev.passations.length === 0) return null;
+  const { nb: _nb, ptsMax, toPts: niveauToPts } = _noteBScale();
+  const noteMax = ev.noteMax || 20;
   const weighting = ev.weighting || 'equal';
   const _cls = S.eleves?.[sid]?.classe_id; // pour la date de tri per-classe (cf. _passDateFor)
   const _skc = _evalStuClassId(ev, sid);   // passations non faites par sa classe : ignorées
+  let sum = 0, den = 0;
 
   if (weighting === 'perCompetence') {
     // Pour chaque compétence : convertit chaque niveau saisi en points,
@@ -58638,53 +58586,39 @@ function _computeStudentEvalNoteB(ev, sid) {
     const rule = ev.meanRule || S.evalPrefs?.meanRule || 'arithmetic';
     const compIds = new Set();
     for (const p of ev.passations) for (const cid of (p.competenceIds || [])) compIds.add(cid);
-    let sumPts = 0, nbComps = 0;
     for (const cid of compIds) {
       const entries = [];
       for (const p of ev.passations) {
         if (!(p.competenceIds || []).includes(cid)) continue;
         if (_passCompSkipped(p, _skc, cid)) continue;
         const v = p.niveaux?.[sid]?.[cid];
-        if (typeof v === 'number' && v >= 1 && v <= _nb) entries.push({ niveau: v, date: _passDateFor(p, _cls) });
+        if (typeof v === 'number' && v >= 1 && v <= _nb) entries.push({ niveau: v, date: _passDateFor(p, _cls), code: p.code || '?' });
       }
       if (entries.length === 0) continue;
-      let compPts;
-      if (rule === 'last') {
-        entries.sort((a, b) => a.date.localeCompare(b.date));
-        compPts = niveauToPts(entries[entries.length - 1].niveau);
-      } else if (rule === 'best') {
-        compPts = entries.reduce((m, e) => Math.max(m, niveauToPts(e.niveau)), 0);
-      } else if (rule === 'weightedRecency') {
-        entries.sort((a, b) => a.date.localeCompare(b.date));
-        let num = 0, den = 0;
-        entries.forEach((e, i) => { const w = i + 1; num += w * niveauToPts(e.niveau); den += w; });
-        compPts = den > 0 ? num / den : 0;
-      } else {
-        compPts = entries.reduce((s, e) => s + niveauToPts(e.niveau), 0) / entries.length;
+      const compPts = _meanRuleCombine(entries, rule, e => niveauToPts(e.niveau));
+      if (detail) detail.comps.set(cid, { entries, pts: compPts });
+      sum += compPts;
+      den++;
+    }
+  } else {
+    // 'equal' ou 'coef' : on agrège toutes les saisies passations × compétences × niveaux
+    for (const p of ev.passations) {
+      const w = (weighting === 'coef') ? (p.coef ?? 1) : 1;
+      if (w <= 0) continue;
+      if (_subSkippedFor(p, _skc)) continue;
+      for (const cid of _passComps(p, _skc)) {
+        const niv = p.niveaux?.[sid]?.[cid];
+        if (typeof niv !== 'number' || niv < 1 || niv > _nb) continue;
+        const ptsN = niveauToPts(niv);
+        if (detail) detail.items.push({ p, cid, niv, pts: ptsN, w });
+        sum += w * ptsN;
+        den += w;
       }
-      sumPts += compPts;
-      nbComps++;
-    }
-    if (nbComps === 0) return null;
-    const avgPts = sumPts / nbComps;
-    return (avgPts / ptsMax) * noteMax;
-  }
-
-  // 'equal' ou 'coef' : on agrège toutes les saisies passations × compétences × niveaux
-  let sumPts = 0, sumW = 0;
-  for (const p of ev.passations) {
-    const w = (weighting === 'coef') ? (p.coef ?? 1) : 1;
-    if (w <= 0) continue;
-    if (_subSkippedFor(p, _skc)) continue;
-    for (const cid of _passComps(p, _skc)) {
-      const niv = p.niveaux?.[sid]?.[cid];
-      if (typeof niv !== 'number' || niv < 1 || niv > _nb) continue;
-      sumPts += w * niveauToPts(niv);
-      sumW   += w;
     }
   }
-  if (sumW === 0) return null;
-  const avgPts = sumPts / sumW;
+  if (detail) { detail.sum = sum; detail.den = den; }
+  if (den === 0) return null;
+  const avgPts = sum / den;
   return (avgPts / ptsMax) * noteMax;
 }
 
@@ -59421,122 +59355,60 @@ function _evalNoteSur20Rounded(ev, sid) {
   return (n / (ev.noteMax || 20)) * 20;
 }
 
-function _computeStudentFacultativeCounted(classId, sid, periode, disciplineFilter) {
-  // Aligne le filtre discipline sur _computeStudentMeanForPeriod : si non précisé,
-  // prend la discipline courante de la classe. Sinon l'ensemble "facultatives
-  // comptées" se calcule sur l'union des disciplines, ce qui contamine le
-  // hachuré "non comptée" du Bilan multi-discipline.
+// Discipline retenue par un calcul de période : celle passée en argument, sinon la discipline
+// courante de la classe. 'primary' / 'secondary' (anciens appelants) sont traduits en identifiant.
+function _periodDisciplineId(classId, filter) {
   const cls = S.classes?.[classId];
-  let _did = disciplineFilter; // peut contenir un disciplineId, 'primary'/'secondary' (legacy) ou undefined
-  if (_did === undefined && cls) _did = _currentDiscipline(classId);
-  // Normalise 'primary'/'secondary' (anciens callsites) en disciplineId — comme la mean
-  if (_did === 'primary' && cls) _did = _clsDisciplineIds(cls)[0];
-  else if (_did === 'secondary' && cls) _did = _clsDisciplineIds(cls)[1] || _clsDisciplineIds(cls)[0];
-  const counted = new Set();
-  // Même collecte+filtre que _computeStudentMeanForPeriod (orphelines incluses) —
-  // sinon le hachuré « non comptée » diverge de la moyenne réellement calculée.
-  const evs = Object.values(S.evaluations || {})
-    .filter(e => _evalIncludesClass(e, classId) || _studentHasAnyDataInEval(e, sid))
-    .filter(e => !periode || e.periode === periode)
-    .filter(e => e.countsForMean !== false)
-    .filter(e => !_did || _evalMatchesDiscipline(e, _did));
-  const oblig = evs.filter(e => !e.facultative?.active);
-  const facultatives = evs.filter(e => e.facultative?.active);
-  let num = 0, den = 0;
-  for (const ev of oblig) {
-    const noteSur20 = _evalNoteSur20Rounded(ev, sid);
-    if (noteSur20 == null) continue;
-    const coef = (ev.coef != null ? ev.coef : 1);
-    num += coef * noteSur20;
-    den += coef;
-  }
-  // Modes déterministes d'abord, puis improveOnly par note DÉCROISSANTE. DOIT rester
-  // aligné sur _computeStudentMeanForPeriod, sinon le hachuré « non comptée » du Bilan
-  // ne correspondrait plus à la note réellement calculée.
-  const improveOnly = [];
-  for (const ev of facultatives) {
-    const noteSur20 = _evalNoteSur20Rounded(ev, sid);
-    if (noteSur20 == null) continue;
-    const coef = (ev.coef != null ? ev.coef : 1);
-    const mode = ev.facultative.mode || 'improveOnly';
-    if (mode === 'over10') {
-      if (noteSur20 > 10) { counted.add(ev.id); num += coef * noteSur20; den += coef; }
-    } else if (mode === 'bonus') {
-      if (noteSur20 > 10) { counted.add(ev.id); num += coef * (noteSur20 - 10); }
-    } else {
-      improveOnly.push({ id: ev.id, note: noteSur20, coef });
-    }
-  }
-  improveOnly.sort((a, b) => b.note - a.note);
-  for (const f of improveOnly) {
-    const num2 = num + f.coef * f.note;
-    const den2 = den + f.coef;
-    const moyAvec = (den2 > 0) ? num2 / den2 : null;
-    const moyActuelle = (den > 0) ? num / den : null;
-    if (moyAvec != null && (moyActuelle == null || moyAvec > moyActuelle)) {
-      counted.add(f.id);
-      num = num2; den = den2;
-    }
-  }
-  return counted;
+  let did = filter;
+  if (did === undefined && cls) did = _currentDiscipline(classId);
+  if (did === 'primary' && cls) did = _clsDisciplineIds(cls)[0];
+  else if (did === 'secondary' && cls) did = _clsDisciplineIds(cls)[1] || _clsDisciplineIds(cls)[0];
+  return did;
 }
 
-// Moyenne /20 d'un élève sur une période donnée, pondérée par les coefficients
-// des évaluations. Tient compte de ev.countsForMean et ev.facultative.
-function _computeStudentMeanForPeriod(classId, sid, periode, channelFilter) {
-  // Inclut aussi les évals "orphelines" (non attachées à cette classe) où l'élève
-  // a une saisie — cas d'un élève transféré depuis une autre classe en cours d'année :
-  // ses notes de la classe d'origine doivent rentrer dans sa moyenne actuelle.
-  // Filtre par discipline : si la classe a ≥ 2 disciplines, filtre par la discipline
-  // courante (ou celle passée — argument `channelFilter` conservé pour compat).
-  const cls = S.classes?.[classId];
-  let _did = channelFilter; // peut contenir un disciplineId, 'primary'/'secondary' (legacy) ou undefined
-  if (_did === undefined && cls) _did = _currentDiscipline(classId);
-  // Normalise 'primary'/'secondary' (anciens callsites) en disciplineId
-  if (_did === 'primary' && cls) _did = _clsDisciplineIds(cls)[0];
-  else if (_did === 'secondary' && cls) _did = _clsDisciplineIds(cls)[1] || _clsDisciplineIds(cls)[0];
+// Cœur UNIQUE de la moyenne d'une période. Rend ensemble `mean` (moyenne /20 pondérée par les
+// coefficients, null si aucune note) et `counted` (les facultatives réellement comptées — le
+// hachuré « non comptée » du Bilan). Les deux étaient calculés par deux fonctions recopiées
+// l'une de l'autre, à tenir alignées à la main ; elles ne peuvent plus diverger.
+function _studentPeriodMean(classId, sid, periode, disciplineFilter) {
+  const did = _periodDisciplineId(classId, disciplineFilter);
+  // Inclut aussi les évals « orphelines » (non attachées à cette classe) où l'élève a une
+  // saisie — élève transféré en cours d'année : ses notes de la classe d'origine entrent dans
+  // sa moyenne actuelle. Filtre par discipline dès que la classe en a plusieurs.
   const evs = Object.values(S.evaluations || {})
     .filter(e => _evalIncludesClass(e, classId) || _studentHasAnyDataInEval(e, sid))
     .filter(e => !periode || e.periode === periode)
     .filter(e => e.countsForMean !== false)
-    .filter(e => !_did || _evalMatchesDiscipline(e, _did));
-  if (evs.length === 0) return null;
-  // 1ère passe : sépare facultatives des obligatoires
-  const obligatoires = evs.filter(e => !e.facultative?.active);
-  const facultatives = evs.filter(e =>  e.facultative?.active);
-  // Chaque note utilisée pour le calcul est celle AFFICHÉE dans le Bilan
-  // (note /20 arrondie à la granulométrie propre à l'éval) — pour que le
-  // calcul corresponde exactement à ce que l'utilisateur voit.
+    .filter(e => !did || _evalMatchesDiscipline(e, did));
+  const counted = new Set();
+  // Chaque note utilisée est celle AFFICHÉE dans le Bilan (note /20 arrondie à l'arrondi propre
+  // à l'éval) — pour que le calcul corresponde exactement à ce que l'utilisateur voit.
   let num = 0, den = 0;
-  for (const ev of obligatoires) {
-    const noteSur20 = _evalNoteSur20Rounded(ev, sid);
-    if (noteSur20 == null) continue;
+  // 1. Les obligatoires.
+  for (const ev of evs) {
+    if (ev.facultative?.active) continue;
+    const note = _evalNoteSur20Rounded(ev, sid);
+    if (note == null) continue;
     const coef = (ev.coef != null ? ev.coef : 1);
-    num += coef * noteSur20;
+    num += coef * note;
     den += coef;
   }
-  const moyOblig = (den > 0) ? num / den : null;
-  // Applique les facultatives. On traite d'abord les modes DÉTERMINISTES (over10,
-  // bonus), puis les improveOnly.
+  // 2. Les facultatives : d'abord les modes DÉTERMINISTES, les improveOnly ensuite.
   const improveOnly = [];
-  for (const ev of facultatives) {
-    const noteSur20 = _evalNoteSur20Rounded(ev, sid);
-    if (noteSur20 == null) continue;
+  for (const ev of evs) {
+    if (!ev.facultative?.active) continue;
+    const note = _evalNoteSur20Rounded(ev, sid);
+    if (note == null) continue;
     const coef = (ev.coef != null ? ev.coef : 1);
     const mode = ev.facultative.mode || 'improveOnly';
     if (mode === 'over10') {
       // Ne compte que si > 10/20 (intégrée normalement)
-      if (noteSur20 > 10) {
-        num += coef * noteSur20;
-        den += coef;
-      }
+      if (note > 10) { counted.add(ev.id); num += coef * note; den += coef; }
     } else if (mode === 'bonus') {
-      // Bonus : ajoute (note - 10) si > 10 directement au numérateur (sans changer le dénominateur)
-      if (noteSur20 > 10) {
-        num += coef * (noteSur20 - 10);
-      }
+      // Bonus : ajoute (note − 10) au numérateur, sans toucher au dénominateur
+      if (note > 10) { counted.add(ev.id); num += coef * (note - 10); }
     } else {
-      improveOnly.push({ note: noteSur20, coef });
+      improveOnly.push({ id: ev.id, note, coef });
     }
   }
   // improveOnly : une facultative n'est gardée que si elle améliore la moyenne. L'ordre
@@ -59551,12 +59423,24 @@ function _computeStudentMeanForPeriod(classId, sid, periode, channelFilter) {
     const moyAvec = (den2 > 0) ? num2 / den2 : null;
     const moyActuelle = (den > 0) ? num / den : null;
     if (moyAvec != null && (moyActuelle == null || moyAvec > moyActuelle)) {
+      counted.add(f.id);
       num = num2; den = den2;
     }
   }
-  if (den === 0 && num > 0) return num; // cas bonus pur sans aucune obligatoire — improbable mais cohérent
-  if (den === 0) return null;
-  return num / den;
+  // den === 0 et num > 0 : bonus pur sans aucune obligatoire — improbable mais cohérent.
+  const mean = (den === 0) ? (num > 0 ? num : null) : num / den;
+  return { mean, counted };
+}
+
+// Facultatives comptées dans la moyenne d'une période (Set d'identifiants d'évaluation).
+function _computeStudentFacultativeCounted(classId, sid, periode, disciplineFilter) {
+  return _studentPeriodMean(classId, sid, periode, disciplineFilter).counted;
+}
+
+// Moyenne /20 d'un élève sur une période donnée, pondérée par les coefficients
+// des évaluations. Tient compte de ev.countsForMean et ev.facultative.
+function _computeStudentMeanForPeriod(classId, sid, periode, channelFilter) {
+  return _studentPeriodMean(classId, sid, periode, channelFilter).mean;
 }
 
 // Niveau moyen d'un élève sur un domaine du socle : agrège tous les niveaux
@@ -61048,9 +60932,45 @@ function _bilanExportConfirm(mode) {
 // palette maitriseColors. Survol d'une cellule = détail (combien d'évals, quels
 // niveaux, dans quelles évals).
 
-// Pour un élève + une compétence sur la classe active + période, agrège tous
-// les niveaux atteints (toutes évals confondues). Retourne :
-// { entries: [{evalId, evalNomCourt, date, niveau}], levelMean: number|null }
+// Niveaux qu'un élève obtient sur une compétence, question par question, dans une éval A ou C
+// (chaque note de question convertie par _noteToLevel) : { sum, n }. `each(mn, niv)`, optionnel,
+// reçoit chaque niveau. Le bonus/malus déduit du texte d'un commentaire ne vaut QUE pour le
+// Type A (cf. _computeStudentEvalNoteRaw).
+function _evalQuestionLevels(ev, sid, cid, each) {
+  const comments = ev.notes?.[sid]?.comments || {};
+  const isA = ev.type === 'A';
+  let sum = 0, n = 0;
+  _evalEachScoredQuestion(ev, sid, (mn, val) => {
+    if (!mn.competenceIds?.includes(cid)) return;
+    const niv = _noteToLevel(isA ? _applyCommentsToValue(val, comments[mn.id] || [], mn.max) : val, mn.max);
+    if (niv > 0) { sum += niv; n++; if (each) each(mn, niv); }
+  });
+  return { sum, n };
+}
+
+// Niveau NON arrondi d'un élève sur une compétence dans UNE évaluation ; null si elle n'y est
+// pas évaluée pour lui. Source unique des trois fonctions publiques ci-dessous et plus bas
+// (_evalCompetenceLevel, _evalStudentCompetenceLevel, _evalStudentLevelForComp) :
+//   · B : règle « compétence évaluée plusieurs fois » entre passations ;
+//   · A / C : moyenne arithmétique des niveaux déduits des questions ;
+//   · D : niveaux saisis directement (_typeDCompLevel, entier).
+// ⚠️ Copie annulée (voidComps) : appliquée ICI pour A, B et C, et dans _typeDCompLevel pour D —
+// le niveau tombe au minimum (_voidedCompLevel) au lieu de refléter des acquis non recevables.
+function _evalCompLevelRaw(ev, sid, cid) {
+  if (!ev) return null;
+  if (ev.type === 'D') return _typeDCompLevel(ev, sid, cid);
+  let lv;
+  if (ev.type === 'B') {
+    lv = _computeStudentCompetenceLevel(ev, sid, cid);
+    if (!(lv > 0)) return null;
+  } else {
+    const q = _evalQuestionLevels(ev, sid, cid);
+    if (!q.n) return null;
+    lv = q.sum / q.n;
+  }
+  return _evalCompsVoided(ev, sid) ? _voidedCompLevel() : lv;
+}
+
 // Niveau ENTIER atteint pour une compétence dans UNE évaluation.
 // ⚠️ Règle arrêtée avec l'utilisateur (2026-07-30) : chaque évaluation produit UN niveau entier
 // par compétence, et c'est cet entier — jamais les saisies individuelles — qui alimente le bilan
@@ -61063,44 +60983,14 @@ function _bilanExportConfirm(mode) {
 //   · A/C : moyenne arithmétique des niveaux déduits des questions ('last'/'weightedRecency'
 //     n'ont pas de sens ici, les questions ne sont pas ordonnées dans le temps)
 function _evalCompetenceLevel(ev, sid, cid) {
-  if (!ev) return null;
-  if (ev.type === 'B') {
-    const lv = _computeStudentCompetenceLevel(ev, sid, cid);
-    if (!(lv > 0)) return null;
-    return _evalCompsVoided(ev, sid) ? _voidedCompLevel() : Math.round(lv);
-  }
-  if (ev.type === 'D') {
-    // Moyenne pondérée par les poids des saisies directes, arrondie (cf. _typeDCompLevel,
-    // qui applique déjà l'annulation pour copie annulée).
-    return _typeDCompLevel(ev, sid, cid);
-  }
-  if (ev.type === 'A' || ev.type === 'C') {
-    const values   = ev.notes?.[sid]?.values   || {};
-    const comments = ev.notes?.[sid]?.comments || {};
-    const excluded = new Set(ev.notes?.[sid]?.excluded || []);
-    const _skc = _evalStuClassId(ev, sid);
-    let sum = 0, n = 0;
-    for (const mn of (ev.miniNotes || [])) {
-      if (!mn.competenceIds?.includes(cid)) continue;
-      if (excluded.has(mn.id)) continue;
-      if (_subSkippedFor(mn, _skc)) continue;
-      const v = values[mn.id];
-      if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-      const num = parseFloat(v);
-      if (!Number.isFinite(num)) continue;
-      // Bonus/malus déduit du texte : Type A seulement (cf. _computeStudentEvalNoteRaw).
-      const eff = (ev.type === 'A')
-        ? _applyCommentsToValue(num, comments[mn.id] || [], mn.max)
-        : num;
-      const niv = _noteToLevel(eff, mn.max);
-      if (niv > 0) { sum += niv; n++; }
-    }
-    if (!n) return null;
-    return _evalCompsVoided(ev, sid) ? _voidedCompLevel() : Math.round(sum / n);
-  }
-  return null;
+  if (!ev || !(ev.type === 'A' || ev.type === 'B' || ev.type === 'C' || ev.type === 'D')) return null;
+  const lv = _evalCompLevelRaw(ev, sid, cid);
+  return lv == null ? null : Math.round(lv);
 }
 
+// Pour un élève + une compétence sur la classe active + période, agrège tous
+// les niveaux atteints (toutes évals confondues). Retourne :
+// { entries: [{evalId, evalNomCourt, date, niveau}], levelMean: number|null }
 function _aggregateStudentCompetence(classId, sid, cid, periode, disciplineFilter) {
   // Filtre par discipline : si non précisé, prend la discipline courante de la classe
   // (cohérent avec le filtre actif des bilans). Passer 'all' pour ignorer le filtre.
@@ -61129,21 +61019,7 @@ function _aggregateStudentCompetence(classId, sid, cid, periode, disciplineFilte
     } else if (ev.type === 'A' || ev.type === 'C') {
       // Pour Type C : chaque question rattachée à cette compétence devient un niveau
       // (via _noteToLevel, ignorant les questions exclues)
-      const values = ev.notes?.[sid]?.values || {};
-      const comments = ev.notes?.[sid]?.comments || {};
-      const excluded = new Set(ev.notes?.[sid]?.excluded || []);
-      for (const mn of (ev.miniNotes || [])) {
-        if (!mn.competenceIds?.includes(cid)) continue;
-        if (excluded.has(mn.id)) continue;
-        if (_subSkippedFor(mn, _skc)) continue;
-        const v = values[mn.id];
-        if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-        const n = parseFloat(v);
-        if (!Number.isFinite(n)) continue;
-        const eff = _applyCommentsToValue(n, comments[mn.id] || [], mn.max);
-        const niv = _noteToLevel(eff, mn.max);
-        if (niv > 0) entries.push({ evalId: ev.id, evalNomCourt: ev.nomCourt, code: mn.label, date: _evalDateFor(ev, classId) || ev.date, niveau: niv });
-      }
+      _evalQuestionLevels(ev, sid, cid, (mn, niv) => entries.push({ evalId: ev.id, evalNomCourt: ev.nomCourt, code: mn.label, date: _evalDateFor(ev, classId) || ev.date, niveau: niv }));
     } else if (ev.type === 'D') {
       // Type D : niveaux saisis DIRECTEMENT par (question × compétence) — pas de conversion.
       const dLevels = ev.notes?.[sid]?.levels || {};
@@ -63439,46 +63315,19 @@ function _evalCompetencesEvaluated(ev, classId) {
   return list;
 }
 
-// Niveau d'un élève sur une compétence dans le contexte d'une éval donnée.
-// Type B : déjà implémenté via _computeStudentCompetenceLevel.
-// Type C : agrège les questions évaluées sur cette compétence (chacune convertie en niveau via _noteToLevel) et moyenne arithmétique (règle simple ; affinements possibles plus tard).
-// ⚠️ Copie annulée (voidComps) : appliquée ici AUSSI — ce niveau alimente tous les exports
-// d'un devoir (Vers MBN, ENT, CSV, copie) ; sans elle, ils sortaient le niveau d'avant la triche
-// alors que le bilan affichait le minimum.
+// Niveau NON arrondi d'un élève sur une compétence dans une éval donnée, 0 si elle n'y est pas
+// évaluée (null pour le type D). Alimente tous les exports d'un devoir (Vers MBN, ENT, CSV,
+// copie) — copie annulée (voidComps) comprise, par _evalCompLevelRaw : sans elle, ils sortaient
+// le niveau d'avant la triche alors que le bilan affichait le minimum.
 function _evalStudentCompetenceLevel(ev, sid, cid) {
-  if (ev.type === 'B') {
-    const niv = _computeStudentCompetenceLevel(ev, sid, cid);
-    return (niv > 0 && _evalCompsVoided(ev, sid)) ? _voidedCompLevel() : niv;
-  }
-  // Type D : niveaux saisis directement — délègue (annulation de copie déjà appliquée).
+  // Type D : niveaux saisis directement (null si non évaluée, annulation de copie appliquée).
   if (ev.type === 'D') return _typeDCompLevel(ev, sid, cid);
-  // Type A/C : passe par les questions
-  const values   = ev.notes?.[sid]?.values || {};
-  const comments = ev.notes?.[sid]?.comments || {};
-  const excluded = new Set(ev.notes?.[sid]?.excluded || []);
-  const _skc = _evalStuClassId(ev, sid);
-  const niveaux = [];
-  for (const mn of (ev.miniNotes || [])) {
-    if (!mn.competenceIds?.includes(cid)) continue;
-    if (excluded.has(mn.id)) continue;
-    if (_subSkippedFor(mn, _skc)) continue;
-    const v = values[mn.id];
-    if (v === 'NN' || v === 'A' || v == null || v === '') continue;
-    const n = parseFloat(v);
-    if (!Number.isFinite(n)) continue;
-    // Bonus/malus déduit du texte : Type A seulement (cf. _evalCompetenceLevel).
-    const eff = (ev.type === 'A') ? _applyCommentsToValue(n, comments[mn.id] || [], mn.max) : n;
-    const niv = _noteToLevel(eff, mn.max);
-    if (niv > 0) niveaux.push(niv);
-  }
-  if (niveaux.length === 0) return 0;
-  if (_evalCompsVoided(ev, sid)) return _voidedCompLevel();   // copie annulée
   // ⚠️ Types A et C : TOUJOURS la moyenne des niveaux des questions, comme _evalCompetenceLevel
   // (règle du 2026-07-30 ; arbitrage de l'utilisateur du 2026-11-22 : « la moyenne doit faire
   // foi »). La règle « Compétence évaluée plusieurs fois » (Dernier / Meilleur / récence) ne
   // vaut que pour les passations du type B : appliquée ici, elle envoyait à l'ENT et à MBN un
   // niveau différent de celui du bilan (4/4, 4/4, 0/4 → 1 ou 4 exporté, 3 au bilan).
-  return niveaux.reduce((s, x) => s + x, 0) / niveaux.length;
+  return _evalCompLevelRaw(ev, sid, cid) ?? 0;
 }
 
 // Compétence « non évaluée » pour un élève, au sens de MBN (code 0) : aucune case de cette

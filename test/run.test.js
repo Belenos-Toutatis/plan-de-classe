@@ -945,15 +945,85 @@ test('Copie annulée : les exports d\'un devoir (MBN, ENT) sortent aussi le mini
 });
 
 test('Copie annulée : toute fonction de niveau par éval applique le drapeau', () => {
-  // Garde-fou : quatre fonctions calculent un niveau par éval ; la quatrième (exports) avait été
-  // oubliée (elle ne l'appliquait qu'au Type D, par délégation). Chacune doit l'appeler elle-même.
+  // Garde-fou. Le drapeau est appliqué en TROIS endroits, et nulle part ailleurs :
+  //   · _evalCompLevelRaw — types A, B, C ; source unique de _evalCompetenceLevel, de
+  //     _evalStudentCompetenceLevel et des branches B / D de _evalStudentLevelForComp ;
+  //   · _evalStudentLevelForComp — sa règle propre au type C (rapport de points) ;
+  //   · _typeDCompLevel — type D.
+  // (Jusqu'en 2.179.0, quatre fonctions recopiées devaient chacune y penser : la quatrième,
+  // celle des exports, l'avait oublié.)
   const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'plan de classe.html'), 'utf8');
-  for (const fn of ['_evalStudentCompetenceLevel', '_evalCompetenceLevel', '_evalStudentLevelForComp', '_typeDCompLevel']) {
+  const bodyOf = fn => {
     const i = html.indexOf('function ' + fn + '(');
     assert.ok(i >= 0, fn + ' introuvable');
-    const body = html.slice(i, html.indexOf('\n}\n', i));
-    assert.ok(body.includes('_evalCompsVoided('), fn + ' n\'applique pas la copie annulée');
+    return html.slice(i, html.indexOf('\n}\n', i));
+  };
+  for (const fn of ['_evalCompLevelRaw', '_evalStudentLevelForComp', '_typeDCompLevel']) {
+    assert.ok(bodyOf(fn).includes('_evalCompsVoided('), fn + ' n\'applique pas la copie annulée');
   }
+  for (const fn of ['_evalCompetenceLevel', '_evalStudentCompetenceLevel', '_evalStudentLevelForComp']) {
+    assert.ok(bodyOf(fn).includes('_evalCompLevelRaw('), fn + ' ne passe plus par la source unique');
+  }
+});
+
+test('Copie annulée : types A, B, C et D, par les quatre fonctions de niveau', () => {
+  seedTypeD();
+  ev(`S.evaluations.evb = { id:'evb', type:'B', nomCourt:'B1', periode:'S1', classIds:['c1'], noteMax:20, coef:1,
+      passations:[{ id:'p1', code:'TP1', date:'2026-01-10', competenceIds:['cmp_rai'], niveaux:{ s1:{ cmp_rai:4 } } }],
+      notes:{ s1:{} } };
+     S.evaluations.evc = { id:'evc', type:'C', nomCourt:'C1', periode:'S1', classIds:['c1'], noteMax:20, coef:1,
+      exercices:[{id:'x1',label:'Ex1'}], miniNotes:[{id:'m1',label:'Q1',exerciceId:'x1',max:10,competenceIds:['cmp_rai']}],
+      notes:{ s1:{ values:{m1:10} } } };
+     S.evaluations.eva = { id:'eva', type:'A', nomCourt:'A1', periode:'S1', classIds:['c1'], noteMax:20, coef:1,
+      miniNotes:[{id:'m1',label:'Q1',max:10,competenceIds:['cmp_rai']}], notes:{ s1:{ values:{m1:10} } } };`);
+  const FNS = ['_evalCompetenceLevel', '_evalStudentCompetenceLevel', '_evalStudentLevelForComp', '_evalCompLevelRaw'];
+  const lire = id => FNS.map(fn => ev(`${fn}(S.evaluations.${id}, 's1', 'cmp_rai')`));
+  const avant = {};
+  for (const id of ['eva', 'evb', 'evc', 'evd']) avant[id] = lire(id);
+  // _evalStudentLevelForComp ne rend rien pour le type A (colonne absente du tableur A)
+  assert.deepEqual(avant.eva, [4, 4, null, 4]);
+  assert.deepEqual(avant.evb, [4, 4, 4, 4]);
+  assert.deepEqual(avant.evc, [4, 4, 4, 4]);
+  assert.ok(avant.evd.every(v => v > 1), 'type D : le cas part d\'un niveau > 1');
+  for (const id of ['eva', 'evb', 'evc', 'evd']) {
+    ev(`S.evaluations.${id}.notes.s1.adjust = [{ id:'a1', op:'set', v:0, label:'Triche', voidComps:true }]`);
+    assert.deepEqual(lire(id), id === 'eva' ? [1, 1, null, 1] : [1, 1, 1, 1], 'type ' + id.slice(2).toUpperCase());
+    // Un ajustement sans le drapeau ne touche pas aux compétences
+    ev(`S.evaluations.${id}.notes.s1.adjust = [{ id:'a1', op:'add', v:-99, label:'Retard' }]`);
+    assert.deepEqual(lire(id), avant[id]);
+  }
+});
+
+test('Moyenne de période : la moyenne et les facultatives comptées sortent du même calcul', () => {
+  seedTypeD();
+  const mk = (id, v, fac) => `S.evaluations.${id} = { id:'${id}', type:'A', nomCourt:'${id}', periode:'S1', classIds:['c1'],
+      noteMax:20, coef:1, __note:${v}, ${fac ? `facultative:{ active:true, mode:'${fac}' },` : ''}
+      miniNotes:[{id:'m1',label:'Q1',max:20}], notes:{ s1:{ values:{m1:${v}} } } };`;   // __note : un test plus haut remplace _evalNoteSur20Rounded pour toute la suite
+  ev(`S.evaluations = {}; ${mk('o1', 10)} ${mk('f1', 16, 'improveOnly')} ${mk('f2', 6, 'improveOnly')} ${mk('f3', 14, 'over10')} ${mk('f4', 8, 'over10')} ${mk('f5', 12, 'bonus')}`);
+  const r = JSON.parse(ev(`(() => { const r = _studentPeriodMean('c1', 's1', 'S1', 'all0'); const m = _computeStudentMeanForPeriod('c1', 's1', 'S1', null);
+      const c = _computeStudentFacultativeCounted('c1', 's1', 'S1', null); const k = _studentPeriodMean('c1', 's1', 'S1', null);
+      return JSON.stringify({ m, c: [...c].sort(), km: k.mean, kc: [...k.counted].sort() }); })()`));
+  // 10 (oblig.) + 14 (over10) → 24/2, bonus +2 → 26/2 = 13 ; f1 = 16 l'améliore → 42/3 = 14 ; f2 = 6 et f4 = 8 écartées
+  assert.equal(r.m, 14);
+  assert.deepEqual(r.c, ['f1', 'f3', 'f5']);
+  assert.equal(r.km, r.m);
+  assert.deepEqual(r.kc, r.c);
+});
+
+test('Bilan des compétences : le détail d\'une question de type C ignore le « −1 pt » d\'un commentaire', () => {
+  seedTypeD();
+  // Le bonus / malus lu dans le texte d'un commentaire ne vaut que pour le type A. Le niveau
+  // de l'évaluation le respectait ; le détail de l'infobulle du bilan, lui, l'appliquait aussi
+  // au type C (9/10 annoncé « niveau 3 » alors que le calcul retenait 4). Même source désormais.
+  ev(`S.evaluations = { evc: { id:'evc', type:'C', nomCourt:'C1', periode:'S1', classIds:['c1'], noteMax:20, coef:1,
+      exercices:[{id:'x1',label:'Ex1'}], miniNotes:[{id:'m1',label:'Q1',exerciceId:'x1',max:10,competenceIds:['cmp_rai']}],
+      notes:{ s1:{ values:{m1:9}, comments:{ m1:['présentation, -1 pt'] } } } } };`);
+  const lire = () => JSON.parse(ev(`JSON.stringify((() => { const a = _aggregateStudentCompetence('c1', 's1', 'cmp_rai', 'S1', 'all');
+      return { detail: a.entries.map(e => e.niveau), bilan: a.levelMean, eval: _evalCompetenceLevel(S.evaluations.evc, 's1', 'cmp_rai') }; })())`));
+  assert.deepEqual(lire(), { detail: [4], bilan: 4, eval: 4 });
+  // En type A le malus compte, partout
+  ev(`S.evaluations.evc.type = 'A'; delete S.evaluations.evc.exercices;`);
+  assert.deepEqual(lire(), { detail: [3], bilan: 3, eval: 3 });
 });
 
 test('Copie annulée : sans le drapeau, les niveaux ne bougent pas', () => {
