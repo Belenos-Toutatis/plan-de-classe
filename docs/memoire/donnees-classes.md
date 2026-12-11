@@ -1,6 +1,8 @@
 # Modèle de données et classes
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : modèle S (multi-salles, accesseurs, migrations), niveaux, arrivées et départs, transferts (évals orphelines), attributs des élèves, PP et délégué·es, AESH, onglet Classes, Nouvelle / Modifier la classe, niveau d’une classe, classes recomposées.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Onglet Classes — modernisation v2.96.0 (maquette validée le 2026-10-07)
 
@@ -444,3 +446,14 @@ Sélection multi-élèves (clic & glisser) dans l'onglet Élèves → barre d'ac
 ### Appartenance per-période (`cls.membership`)
 
 Pour les classes recomposées dont le roster évolue entre périodes (typique : Devoir Fait), chaque élève peut avoir un intervalle d'appartenance restreint : `cls.membership[sid] = { fromPer, toPer }`. Codes période (S1/S2 ou T1/T2/T3) ou null pour ouvert. Géré dans le bloc repliable **🗓 Présence par période** de la modale (cf. ci-dessus). Cf. section *Appartenance per-période* dans le bloc Disciplines pour les détails.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en v2.79.0 (2026-10-06) — passe contraste, accessibilité et code mort — dont l'ancienne fiche de saisie des évaluations, remplacée par le tableur : `_evalOpenSaisie`.
+- Retirés en v2.114.0 (2026-10-07) — fenêtre de la classe recomposée refaite : `_mvcAdvancedOn`, `_mvcBulkSel`, `_mvcResetAdvanced`, `_mvcToggleAdvanced`, `mvcBulkApplyPeriod`, `mvcBulkResetPeriod`, `mvcToggleShowOnly`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_bilanBuildRows`, `_classDeleguesLine`, `ctxSetDelegue`, `ctxTogglePai`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `__aesh_N`, `_mvcBulk`, `mvcBulk`.
+<!-- noms-disparus:fin -->

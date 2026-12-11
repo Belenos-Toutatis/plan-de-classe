@@ -1,6 +1,8 @@
 # Évaluations — tableurs de saisie
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : tableurs A/B/C/D, absents pré-remplis, calculatrice, import QCMcam des résultats, touche Entrée, ordre de ramassage, mini-plan, plan du type B, croix de saisie, pastilles, filtres, fenêtres de correction.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Fenêtres de correction — refonte v2.129.0 (maquette validée le 2026-10-08)
 
@@ -323,3 +325,14 @@ Besoin : saisir les notes d'un brevet blanc (évaluation sommative **Type C**) d
 - **Levée** : en plus des valeurs, la copie apporte à l'élève ses commentaires, expressions, ajustement de la note, dispenses, date de rattrapage et remarque.
 - Corrigé au passage (relevé par l'audit sur des copies encore vides) : le « — » d'une cellule de statistiques vide (`_statsCellHTML`) était en `--pencil` sur le fond `--paper-deep` des totaux d'exercice, 4,12:1 → `--cell-meta`. Défaut ancien, invisible tant que chaque exercice avait au moins une note.
 - Tests (`test/anonymat.test.js`, 8) : séries et listes, création à l'import, prêt non énumérable (rien dans `JSON.stringify(S)`, écriture du tableur → copie, calcul habituel sur une copie, retrait), levée avec commentaires et remarque, fichier exemple réimporté dans les 4 formats. Vérifié dans l'app : import d'une table → 8 copies, saisie au vrai clavier de deux copies dans le désordre (retour au « N° de copie »), numéro inconnu créé, série A0098 ×4 et liste collée au vrai clic, levée depuis le bandeau, retour aux élèves (classe, tri et notes reviennent) ; audit `anon` + `anonWin` à 0 dans les deux thèmes, 363 px à 375.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retirés en v2.79.0 (2026-10-06) — passe contraste, accessibilité et code mort — dont l'ancienne fiche de saisie des évaluations, remplacée par le tableur : `_evalOpenSaisie`, `_evalSaisieToggleExcluded`.
+- Retirés en v2.131.0 (2026-10-08) — fenêtres de consultation des évaluations refaites : `_evalBilanCopy`, `_evalRenderBilanComps`.
+- Retirés en v2.178.1 (2026-12-11) — copies anonymes dans le tableur habituel : `_anonCols`, `_anonKey`, `_anonSetNum`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `_clsActive`, `dateDétectée`, `rawCsvName`.
+<!-- noms-disparus:fin -->

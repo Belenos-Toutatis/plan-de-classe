@@ -1,6 +1,8 @@
 # Plan de classe et salles
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : barre du Plan et Vue Élève (fenêtre de projection), compteur, interroger, cases du plan, étiquette d’une cellule, coloration, surlignages, clic droit, glisser-déposer, mélanger tout, contraintes de placement et paires, Config Salle (modes, horaires, classes de la salle), impressions.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Compteur enrichi `tg-count` (Plan Prof)
 
@@ -485,3 +487,14 @@ Défaut corrigé par la fusion (les quatre structures en gras manquaient aux DEU
 `doPrint('t'|'s')`, `doPrintEmpty`, `doPrintEmptyConfigSalle` et `printAllClasses` (par `buildTeacherPageHTML`) partagent : `_printPlanPageHTML(titre, colonnes, gabaritRangées, cases, tableau 'top'|'bottom', suite)` ; `_printGridCellsHTML(rangées, colonnes, desc, allées, case)` (ordre des cases : vue prof = fond en haut et siège 1 à gauche, vue élève = rangée avant en haut) ; `_printPlanLaunch(html, titreDocument, salle)` ; et `_printPlanClassPageHTML(cls, mode, filtreGroupe, finDeTitre)` pour la page d'une classe. ⚠️ « Imprimer toutes les classes » garde son titre d'origine « Plan Professeur » (sans tiret) et n'applique aucun filtre de groupe. Couleurs littérales, comme tout constructeur d'impression.
 
 Même passe : `_seatRunsByRow(rangées, colonnes, placesVides)` (suites de tables voisines par rangée, trois copies avant) derrière `getPlacementOrder`, et `_autoGroupMap` derrière `getEffectiveGroupes` et `autoGroupConfig` ; `_undoRedoStep(from, to, …)` derrière `undoLast` / `redoLast`.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en v2.1.0 (2026-05-30) — glisser tactile à la place du « toucher puis toucher » : `_tapMode`.
+- Retirés en v2.124.0 (2026-10-08) — Mélanger tout : aperçu du tirage : `_renderIlotPreview`, `_updateIlotPreview`, `_updateSpacingPreview`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_computeRoomGroupsSorted`, `unplaceStu`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `annee_scolaire`, `filtreGroupe`, `finDeTitre`, `gabaritRangées`, `getRegistrations`, `placesVides`, `titreDocument`.
+<!-- noms-disparus:fin -->

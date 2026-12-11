@@ -1,6 +1,8 @@
 # Évaluations — création, devoirs, bilans
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : projection, export tableur des notes, bilan des notes (photo, mini-plan), vers MBN, fenêtres de consultation (détail de la note, résultats, comparer), disciplines, import d’une évaluation, nouvelle évaluation, liste des devoirs, bilans des notes et des compétences, conseil de classe, exports.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Projection des bilans (modale `mrendu`, mode plein écran)
 La modale de rendu d'un bilan (`#mrendu`) a un bouton **📽 Projeter** (`_renduStartProject`) qui passe en plein écran grands caractères (classe `body.rendu-projecting`). Deux panneaux flottants apparaissent alors : la **barre de zoom** (`#mrendu-zoom-bar` : 🔍− / 100% / 🔍+) et le bouton **❌ Quitter la projection** (`#mrendu-exit-project`).
@@ -419,3 +421,13 @@ Refusée si la discipline est utilisée par ≥ 1 classe ou ≥ 1 éval (toast d
 ### Affectation rapide depuis l'onglet Devoirs
 
 Bouton **🎓 Disciplines** dans la toolbar de l'onglet **Devoirs** (uniquement — pas Bilans, qui sont des vues de consultation) → ouvre `mdisciplines` via `openDisciplinesFromTab()` avec un panneau supplémentaire **« 📚 Disciplines enseignées à [classe active] »** (id `mdisc-class-assign`). Checkboxes pour cocher/décocher les disciplines de la classe sans passer par « Modifier classe ». Helper `_discToggleClassAssign(discId, on)` : `pushUndo()` + mute `cls.disciplineIds` + garantit ≥ 1 discipline (retombe sur `_disciplinePrimaryId()` si vide). Re-render auto des toolbars eval.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retirés en v2.131.0 (2026-10-08) — fenêtres de consultation des évaluations refaites : `_evalCrossTabCellHTML`, `_evalRenderBilanComps`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_bilanBuildRows`, `_evalEditDelete`, `_evalOpenBilanComps`, `_evalOpenBilanCompsForEval`, `_evalSeatLabelAtTime`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `_bsynth`, `_comp`, `planClasse_evhelp_bilan`, `planClasse_evhelp_comp`, `planClasse_evhelp_notes`.
+<!-- noms-disparus:fin -->

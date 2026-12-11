@@ -1,6 +1,8 @@
 # Interface générale
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : barre des onglets et groupes, bandeau du haut et bouton Fichier, sélecteur de classe, bandeau de contexte, Réglages (msettings) et leurs fenêtres, fonctions activées, démo et fenêtre de bienvenue, fenêtres fichier et système (réinitialiser, conflit, mise à jour), fenêtres d’outils (marqueurs, affecter automatiquement, exporter les notes, versions), lot H de l’audit n° 2.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Données de démo (1er lancement)
 `createDemo()` (fin du fichier, juste avant `init()`) génère des données fictives au tout premier lancement, conditionné par `localStorage.planClasse_demoInstalled !== '1'` :
@@ -181,3 +183,12 @@ Au démarrage, un onglet persisté d'une fonction désactivée retombe sur Class
 - **Infobulles `#gtip`** : un `title` VIDÉ par le code (`el.title = ''`) retire aussi `data-tip` — sinon l'ancienne infobulle restait (« Valeur invalide » sur une case corrigée du tableur). L'`aria-label` posé par la bulle suit un `title` qui change (🗖 / 🗗). Après une frappe, le déblocage se fait sur le CUMUL du déplacement de la souris (12 px), plus par événement.
 - **Fenêtre d'alerte (`appAlert`)** : le message était en `#333` figé — 1,27:1 en thème sombre. `var(--ink-deep)`.
 - Toasts de ↪ : « Rien à rétablir », « Action rétablie » (le mot « refaire » y traînait encore).
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en v2.79.0 (2026-10-06) — passe contraste, accessibilité et code mort — dont l'ancienne fiche de saisie des évaluations, remplacée par le tableur : `_evalOpenSaisie`.
+- Retiré en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `resetEndOfYear`.
+<!-- noms-disparus:fin -->

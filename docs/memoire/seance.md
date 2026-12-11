@@ -1,6 +1,8 @@
 # Séance et vie de classe
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : mode appel et appels passés, statistiques d’absence, message à la classe, journal de séance, sonomètre, minuteur, mode confidentiel, listes d’évacuation, fenêtres de la vie de classe (retard, enregistrer l’appel, informations, place, salles, ordres de ramassage, tablettes, impression).
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Mode appel & enregistrement des appels
 
@@ -323,3 +325,15 @@ Demande de l'utilisateur : une liste par classe pour faire l'appel en cas d'éva
 
 ## Mode appel — colonne de droite dépliée (v2.126.0)
 À l'activation du mode appel, la colonne de droite (non placés, **absents et retards par ordre alphabétique**) est **dépliée** (`planClasse_attSideCollapsed = '0'` dans `toggleAppelMode`) : c'est la liste à reporter. On peut toujours la replier ensuite par sa barre.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en v2.107.0 (2026-10-07) — appels passés : vues Appels | Par élève dans une seule fenêtre : `mattStats`.
+- Retirés en v2.132.0 (2026-10-08) — fenêtres de la vie de classe refaites : `attDetNext`, `attDetPrev`, `mattConflict`, `mattDet`, `switchMattPlanToDet`, `viewAttendance`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_highlightStatsPeriodBtn`, `editAttendance`, `openAttStats`, `openAttStatsFromMatt`, `resetStatsFilters`, `saveCtxNotes`, `setStatsPeriod`, `setStatsTodayEnd`.
+- Retirés en v2.180.1 (2026-12-11) — ancien mode « modifier un appel passé sur le Plan » retiré : `_editingAttendanceId`, `cancelEditAttendance`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `currentSlot`, `generer_qwen`.
+<!-- noms-disparus:fin -->

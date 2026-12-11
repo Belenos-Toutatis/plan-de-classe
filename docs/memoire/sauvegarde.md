@@ -1,6 +1,8 @@
 # Sauvegarde, synchronisation, stockage
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : À propos (mabout) et jauge de la mémoire locale, copie du dernier fichier dans IndexedDB, volumétrie, synchronisation automatique, horloge vectorielle et conflits, sauvegardes horodatées, versions et historique.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Modale À propos (`mabout`)
 
@@ -154,3 +156,13 @@ Issu du diagnostic d'architecture du 2026-12-11 : les données ne portaient aucu
 - **Résumé/diff par version** : bouton **ℹ️** par ligne → `_toggleVersionInfo(idx)` parse le fichier à la demande (lazy) et déplie un panneau inline `_versionInfoHTML` : compteurs de la version (`_versionSummary` : classes, élèves, évals, salles, appels) + **delta vs état courant** (Δ coloré). Re-clic = referme.
 - **Copies de conflit Nextcloud** : `_fileKind` reconnaît les copies créées par Nextcloud lui-même (EN « conflicted copy », FR « copie en conflit ») → badge ⚠️ « Conflit Nextcloud » (distinct de NOS archives `plan-classe-conflit-*`). `_passiveNcConflictCheck()` (3,5 s après `init`) toast une fois si détectées. `_findNextcloudConflictCopies()` les liste.
 - **Import JSON** : fichier local quelconque, avec confirmation.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retirés en v2.180.0 (2026-12-11) — copie du dernier fichier retirée : `_getLastFileRecord`, `_idbGet`, `_migrateLastFileToIdb`.
+- Retiré en v2.180.1 (2026-12-11) — ancien mode « modifier un appel passé sur le Plan » retiré : `_editingAttendanceId`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `diskClock`, `preClock`.
+<!-- noms-disparus:fin -->

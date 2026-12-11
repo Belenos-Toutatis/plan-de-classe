@@ -1,6 +1,8 @@
 # Élèves
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : fiche élève (mrw) et fiche détachée, remarques du bulletin, onglet Élèves, ajout et import d’élèves, historique (mhist), vue d’ensemble, instantanés, rappels, tableau de la classe, photos (thrombinoscope MBN), trombinoscope, mémoriser, informations.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Fiche élève, remarques du bulletin (extrait de « Onglets de navigation » dans CLAUDE.md)
 
@@ -362,3 +364,16 @@ Texte libre attaché à l'élève (santé, famille, points d'attention…). **Re
 - **Départ à vide** (v2.177.2) : proposé par l'écran d'accueil (« ⬆ Importer mes élèves » → « 🪪 Les fiches élèves de MBN »). Sans salle, la classe créée reçoit une nouvelle salle 4×10 ; **plusieurs PDF d'un même import partagent cette seule nouvelle salle** (`newSalle` dans `_fmbnSave`, une salle par classe avant). La première classe servie devient la classe courante. Sans dossier de sauvegarde, les photos attendent (bouton de la fenêtre pour le choisir). Test : deux PDF → deux classes, une salle.
 - `stu.admin` vit dans l'élève : purgé avec lui, sérialisé avec lui ; `postLoadHook` retire une valeur qui n'est pas un objet. Démo : deux élèves par classe ont une fiche inventée.
 - Tests : `test/fiches.test.js` — fixture `test/fixtures/fiches/fake-fiches-mbn.pdf` (fabriquée par `fabriquer.py`, noms inventés : groupes sur deux lignes, adresse sur trois, élève sans photo, page de suite) et une page reconstituée aux **positions exactes du rapport réel** ; découpe des noms, enregistrement (mise à jour, création, classe créée, Ctrl+Z), échappement, mode confidentiel. Audit : `fmbnEmpty`, `fmbn`, `ficheAdmin` à 0 dans les deux thèmes, 363 px à 375. **Non vérifié** : le vrai PDF de MBN (à faire par l'utilisateur).
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en v2.83.0 (2026-10-06) — fiche élève unifiée : `renderFiche`.
+- Retirés en v2.123.0 (2026-10-08) — instantanés : une seule fenêtre : `msnapNew`, `snapshotCreate`.
+- Retirés en v2.134.0 (2026-10-08) — tableau des positions : colonnes choisies en pastilles : `_cleanHeaderText`, `copyNotesAll`, `copySelectedCols`, `openCopyColsModal`, `planClasse_copyColsSel`.
+- Retiré en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `saveCtxNotes`.
+- Retiré en v2.180.0 (2026-12-11) — relecture des grosses fonctions : `_fmtFr`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `_fichePhoto`, `idDuChamp`.
+<!-- noms-disparus:fin -->

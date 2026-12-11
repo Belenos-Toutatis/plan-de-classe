@@ -1,6 +1,8 @@
 # Évaluations — modèle et calculs
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : types A/B/C/D, calcul des notes et des niveaux, catalogues (commentaires, motifs d’ajustement), agrégation des compétences, multi-classes, jeux de couleurs, ajustement de la note, codes A/NN, « non faite par cette classe », modèle des dates.
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Évaluations (Types A / B / C)
 
@@ -295,3 +297,12 @@ Autres sources uniques de la même passe : `_evalEachAbsentOn(sub, classId, defD
 
 **Une valeur calculée une fois par rendu** : `_renderMemo(f)` mémorise `f(a, b)` le temps d'UN rendu (à créer dans le rendu, jamais gardé d'un rendu à l'autre — les données changent entre deux). Sert aux trois tableurs (la ligne de l'élève puis le pied du tableau lisaient chacun note, sommes d'exercice et niveaux), à la projection des notes et au Bilan des notes, où la moyenne de période et ses facultatives comptées sortent d'un seul appel à `_studentPeriodMean`, et la note de chaque couple évaluation-élève d'un seul calcul (`_noteSur20(ev, note)` la ramène sur 20 — même règle que `_evalNoteSur20Rounded`, qui l'appelle). ⚠️ `tableau.map(memo)` passe l'indice en second argument et contourne la mémoire : écrire `tableau.map(x => memo(x))`.
 
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retirés en v2.79.0 (2026-10-06) — passe contraste, accessibilité et code mort — dont l'ancienne fiche de saisie des évaluations, remplacée par le tableur : `_evalSaisieDirty`, `_evalSaisieSaveTimer`, `_evalSaisieToggleExcluded`, `_evalSaisieUpdateNote`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_adjLibMove`, `_comLibMove`, `_evalSkippedSummary`, `_reorderBtnsHTML`, `_tableurSubSkipToggle`, `onDown`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `contentRight`, `filtreDiscipline`, `triple_click`.
+<!-- noms-disparus:fin -->

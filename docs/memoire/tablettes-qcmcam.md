@@ -1,6 +1,8 @@
 # Tablettes et QCMcam
 
 > Mémoire détaillée du projet, rangée depuis CLAUDE.md le 2026-10-29 (texte inchangé). Contenu : onglet Tablettes, picker, modèle par mode et classe mobile, fiche de prêt, réinitialisation du fichier (historique), désaffectation, affectation automatique, QCMcam (numérotation, export, marqueurs ArUco, impression des plans).
+>
+> ⚠️ Texte d'origine : certains noms de fonctions ou de variables cités ici n'existent plus dans le code. Leur liste, avec la version du retrait, est tenue à jour en fin de fichier.
 
 ## Onglet Tablettes — modernisation v2.100.0 (maquette validée le 2026-10-07)
 
@@ -375,3 +377,13 @@ Occupation mesurée (4/page) : `6` souligné 98 % de hauteur, `8` nu 100 %, `66`
 **Réimpression de numéros perdus** : sous-section "🔁 Réimprimer des n° précis" avec champ texte qui accepte un format flexible (`5, 12-15, 23`). Parsé par `_parseArucoNumberList(text, max)` (gère virgules/espaces/point-virgules, plages avec tiret). Passé à `printSalleArucoMarkers(perPage, { customNums: [...] })`.
 
 **Toast d'impression** rappelle de désactiver les marges du navigateur (« Marges : Aucune ») — les marges UI par défaut peuvent contrer le `margin:0` CSS.
+
+<!-- noms-disparus:début -->
+## Noms cités dans ce fichier qui n'existent plus dans le code
+
+Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été retirés depuis. Relevé du 2026-12-11 (v2.180.1), fait dans l'histoire du dépôt — pour chaque nom, la première version qui ne le contient plus. Le test `test/memoire.test.js` échoue si un nom cité dans ce fichier n'existe plus dans le code sans figurer ici, ou si un nom listé ici existe (de nouveau) dans le code. **Avant de s'appuyer sur un nom lu dans une note, le chercher dans `plan de classe.html`.**
+
+- Retiré en avant les numéros de version (2026-05-19) — arrivée des évaluations de type A : `exportNotesCsv`.
+- Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `ipadSet`, `renderIprintPoolPicker`, `resetEndOfYear`.
+- Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `numFs_px`.
+<!-- noms-disparus:fin -->
