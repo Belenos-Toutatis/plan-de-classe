@@ -10304,11 +10304,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.180.1';
+const APP_VERSION    = '2.180.2';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-11T14:51:15Z';
+const APP_BUILD_DATE = '2026-12-15T18:56:26Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -51910,18 +51910,16 @@ function _evalTableurRender() {
                title="Date de cette mini-note pour ${_esc(cls.nom)} (optionnelle)">
         <select data-mnid="${_esc(mn.id)}" data-field="slot" data-classid="${_esc(cls.id)}" onchange="_tableurEditMn(this)" class="tableur-slot-sel" title="Créneau (optionnel)">${slotOpts}</select>${pgIcon}
       </div>`;
-    // Type A : largeurs serrées (code 5 char, barème 2 chiffres) pour réduire
-    // la hauteur/largeur de l'en-tête. Type C : valeurs historiques (les questions
-    // ont des codes plus longs Q1.1, Q2.3 et des barèmes plus variés).
+    // Colonnes serrées pour un code court ; la colonne s'élargit avec le code (_codeFieldWidth).
     const thWidth = isTypeC ? 'min-width:70px;width:70px' : 'min-width:104px';
-    const labelMaxWidth = isTypeC ? '60px' : '54px';
+    const labelWidth = _codeFieldWidth(mn.label, isTypeC ? 60 : 54);
     const exoBoundary = exoBoundarySet.has(ci) ? 'border-left:2px solid var(--ink-blue-soft);' : '';
     // Type C : code · barème · compétence empilés verticalement (3 lignes).
     // Type A : code + barème sur la même ligne (compact, pas de compétence).
     const codeMaxBlock = isTypeC
       ? `<input type="text" value="${_esc(mn.label || '')}" data-mnid="${_esc(mn.id)}" data-field="label" placeholder="Code"
                 oninput="_tableurEditMn(this)"
-                style="width:${labelMaxWidth};max-width:100%;padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:600;text-align:center;font-size:.9em"
+                style="width:${labelWidth};padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:600;text-align:center;font-size:.9em"
                 title="${_esc(mn.name ? mn.name + '\n\n(Clic droit pour éditer)' : 'Code court (clic droit = descriptif / suppression)')}">
         <div style="display:flex;align-items:center;justify-content:center;gap:1px;line-height:1">
           <span style="font-size:.7em;color:var(--pencil);font-weight:normal">/</span>
@@ -51932,9 +51930,9 @@ function _evalTableurRender() {
                  title="Maximum de points">
         </div>`
       : `<div style="display:flex;align-items:center;justify-content:center;gap:1px;flex-wrap:nowrap">
-          <input type="text" value="${_esc(mn.label || '')}" data-mnid="${_esc(mn.id)}" data-field="label" placeholder="Code" maxlength="5"
+          <input type="text" value="${_esc(mn.label || '')}" data-mnid="${_esc(mn.id)}" data-field="label" placeholder="Code" maxlength="20"
                  oninput="_tableurEditMn(this)"
-                 style="width:${labelMaxWidth};min-width:0;padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:600;text-align:center;font-size:.9em"
+                 style="width:${labelWidth};flex:none;padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:600;text-align:center;font-size:.9em"
                  title="${_esc(mn.name ? mn.name + '\n\n(Clic droit pour éditer)' : 'Code court (clic droit = descriptif / suppression)')}">
           <span style="font-size:.7em;color:var(--pencil);font-weight:normal">/</span>
           <input type="number" min="0" max="99" step="0.5" value="${mn.max ?? 1}" data-mnid="${_esc(mn.id)}" data-field="max"
@@ -54761,7 +54759,7 @@ function _evalTableurRenderB(ev, cls) {
         <div style="display:flex;align-items:center;justify-content:center;gap:2px;flex-wrap:nowrap" data-tip="${_escAttr(tip)}">
           <input type="text" value="${_esc(p.code || '')}" data-passid="${_esc(p.id)}" data-field="code"
                  oninput="_evalTableurEditPass(this)"
-                 style="flex:1;min-width:0;max-width:80px;padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:700;text-align:center;color:var(--ink-blue);font-size:.9em"
+                 style="flex:1;min-width:0;max-width:120px;padding:1px 2px;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:700;text-align:center;color:var(--ink-blue);font-size:.9em"
                  aria-label="Code court de la passation">
         </div>
         <div style="display:flex;align-items:center;justify-content:center;gap:2px;margin-top:1px;flex-wrap:nowrap">
@@ -55557,7 +55555,7 @@ function _evalTableurRenderD(ev, cls) {
         <div style="display:flex;align-items:center;justify-content:center;gap:2px">
           <input type="text" value="${_esc(q.label || '')}" data-mnid="${_esc(q.id)}" maxlength="30"
                  oninput="_evalTableurDEditQLabel(this)"
-                 style="flex:1 1 auto;width:34px;min-width:0;max-width:90px;padding:1px 2px !important;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:700;text-align:center;color:var(--ink-blue);font-size:.88em"
+                 style="flex:1 0 auto;width:${_codeFieldWidth(q.label, 34, 6)};padding:1px 2px !important;border:1px solid transparent;background:transparent;font-family:var(--font-mono);font-weight:700;text-align:center;color:var(--ink-blue);font-size:.88em"
                  title="Libellé de la question (édition directe)">
           <button type="button" class="meval-comp-chip" onclick="_evalTableurDOpenPicker('${_esc(q.id)}')" title="Compétences évaluées par cette question (obligatoire en Type D)" style="padding:0 4px;font-size:.78em;min-width:0">🎯</button>
         </div>
@@ -55780,6 +55778,7 @@ function _evalTableurDEditQLabel(inputEl) {
   if (!mn) return;
   _evalArmUndo();
   mn.label = inputEl.value.slice(0, 30);
+  inputEl.style.width = _codeFieldWidth(mn.label, 34, 6);
   ev.updatedAt = Date.now();
   save();
 }
@@ -56003,6 +56002,12 @@ function _evalTableurOpenPassPicker(passId) {
   _evalAddPassation(passId);
 }
 
+// Largeur d'un champ « code » d'en-tête de tableur : suit la longueur du code (P2-III, P1-VIb…),
+// jamais sous minPx. padPx = marges intérieures + bordures (10 px de marge de chaque côté imposés
+// aux champs texte par la règle générale du design system).
+function _codeFieldWidth(code, minPx, padPx = 24) {
+  return `max(${minPx}px, calc(${String(code || '').length + 1}ch + ${padPx}px))`;
+}
 function _tableurEditMn(inputEl) {
   const evalId = document.getElementById('meval-tableur-evalid').value;
   const ev = S.evaluations?.[evalId];
@@ -56014,6 +56019,7 @@ function _tableurEditMn(inputEl) {
   _evalArmUndo();
   if (field === 'label') {
     mn.label = String(inputEl.value || '');
+    inputEl.style.width = _codeFieldWidth(mn.label, ev.type === 'C' ? 60 : 54);
   } else if (field === 'max') {
     const n = parseFloat(inputEl.value);
     // F5 : max strictement > 0 (max=0 fait diviser par 0 dans le calcul du total)
