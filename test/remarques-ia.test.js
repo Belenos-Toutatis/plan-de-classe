@@ -250,6 +250,29 @@ test('remarques IA : classe entière — des nombres, aucun élève ; mot d\'un 
   const eleve = ev(`_riaTexte(S.classes.c1, 'S2', null, ['e1'], { e1: 1 }, _riaTable()).texte`); assert.doesNotMatch(c(eleve), /\[Classe entière\]/);
 });
 
+test('remarques IA : classe entière — tendances tirées des remarques, sans nom ni repère qui les relie', () => {
+  classe();
+  ev(`_bilanSidsFor = () => ['e1','e2','e3','e4']; Object.keys(_riaLots).forEach(k => delete _riaLots[k]);
+      _setBulletinRemarque('c1','e1','S2','Élise participe avec Zoé.\\nTrès bon travail.'); _setBulletinRemarque('c1','e2','S2','Bavardages trop nombreux de Zoé BERNARD en 3A.'); _setBulletinRemarque('c1','e3','S2','Ancienne version.');
+      _riaLots[_riaCleLot('c1', null, 'S2')] = { codes: null, table: null, props: { e3: { h: ['Ancienne version.', 'Constant reste passif.'], i: 1 } } };`);
+  const texte = (sids, codes, dem) => ev(`_riaTexte(S.classes.c1, 'S2', null, ${JSON.stringify(sids)}, ${JSON.stringify(codes)}, globalThis.__tt = _riaTable(), ${JSON.stringify(dem || null)}).texte`);
+  const lignes = t => get(`_riaSections(${JSON.stringify(t)})`).eleves.pop().donnees.filter(x => x.startsWith('- '));
+  const cons = t => JSON.parse(ev(`_riaContenu(${JSON.stringify(t)}, false)`)).consignes;
+  const seul = texte(['_classe'], { _classe: 0 });
+  assert.deepEqual(lignes(seul), ['- [un élève] participe avec [un élève]. Très bon travail.', '- [un élève] reste passif.', '- Bavardages trop nombreux de [un élève] en [Classe].'], 'ordre du texte, version affichée, aucun numéro');
+  for (const mot of ['Élise', 'Zoé', 'BERNARD', 'Constant', '3A', 'Camarade', 'Ancienne']) assert.ok(!seul.includes(mot), mot);
+  assert.deepEqual(get('Object.keys(__tt.jetons)'), ['[Classe entière]'], 'rien ne permet de rétablir un nom');
+  assert.match(cons(seul), /pars de l'ensemble des remarques/); assert.doesNotMatch(cons(seul), /celles que tu rédiges ici/);
+  // Avec des élèves dans l'envoi : seules les remarques des AUTRES sont jointes, et pas à moins de trois.
+  const tout = texte(['_classe', 'e1'], { _classe: 0, e1: 1 });
+  assert.deepEqual(lignes(tout), []); assert.match(cons(tout), /celles que tu rédiges ici/);
+  // Retouche : la remarque actuelle suffit. Case décochée : rien n'est joint.
+  assert.deepEqual(lignes(texte(['_classe'], { _classe: 0 }, { actuelle: 'A', quoi: 'B' })), []);
+  ev(`globalThis.__o = _riaOptions; _riaOptions = () => Object.assign(__o(), { rem: false })`);
+  const sans = texte(['_classe'], { _classe: 0 }); assert.deepEqual(lignes(sans), []); assert.doesNotMatch(cons(sans), /pars de l'ensemble/);
+  ev('_riaOptions = __o; Object.keys(_riaLots).forEach(k => delete _riaLots[k]);');
+});
+
 test('remarques IA : classe entière — lue, relue, enregistrée à sa place, une seule annulation', () => {
   classe();
   const lire = t => get(`[..._riaLire(${JSON.stringify(t)})]`);

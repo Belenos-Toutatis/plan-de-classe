@@ -10441,11 +10441,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.182.0';
+const APP_VERSION    = '2.183.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-22T09:52:05Z';
+const APP_BUILD_DATE = '2026-12-22T10:10:12Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -46766,7 +46766,7 @@ function _riaVerifie(texte, ctx, ignores) {
 
 // ── Ce qui part ──
 // Options d'envoi (ce navigateur) : absences et retards décochés, le reste coché.
-function _riaOptions() { let o = null; try { o = JSON.parse(localStorage.getItem(RIA_LS.envoi) || '{}'); } catch (_) {} return Object.assign({ moy: true, vie: true, prec: true, abs: false }, _isPlainObj(o) ? o : {}); }
+function _riaOptions() { let o = null; try { o = JSON.parse(localStorage.getItem(RIA_LS.envoi) || '{}'); } catch (_) {} return Object.assign({ moy: true, vie: true, prec: true, rem: true, abs: false }, _isPlainObj(o) ? o : {}); }
 // Les lignes d'un élève. ⚠️ Seuls les textes écrits par l'enseignant passent par le masquage : les libellés
 // de l'app ne peuvent contenir aucun nom, et un élève nommé « Moyen » ne doit pas les abîmer.
 function _riaLignes(cls, sid, per, did, ctx, table, opt, p) {
@@ -46784,7 +46784,18 @@ function _riaLignes(cls, sid, per, did, ctx, table, opt, p) {
   if (opt.prec && f.remPrev.trim()) L.push(`Remarque du ${_riaPerNom(f.prevPer)} : ${M(f.remPrev.trim().replace(/\s*\n+\s*/g, ' '))}`);
   return L;
 }
-function _riaLignesClasse(cls, per, did, ctx, table, opt, p) {
+// Les remarques des élèves qui ne sont pas dans l'envoi (`sauf`), pour que Claude en dégage les tendances de
+// la classe : proposition en cours, sinon remarque du bulletin. ⚠️ Sans numéro et dans l'ordre alphabétique
+// du texte : rien ne relie une remarque à un élève ni à sa place dans la liste. Moins de 3 : aucune.
+const RIA_REMARQUES = 'Remarques d\'élèves, sans nom et dans le désordre :';
+function _riaRemarquesEleves(cls, per, did, sauf, ctx) {
+  const props = _riaLots[_riaCleLot(cls.id, did, per)]?.props || {}, jetable = _riaTable();
+  const l = _bilanSidsFor(cls, per).filter(sid => S.eleves[sid] && !sauf.includes(sid))
+    .map(sid => { const v = props[sid]; return String((v ? v.h[v.i] : _getBulletinRemarque(cls.id, sid, per, did)) || '').replace(/\s*\n+\s*/g, ' ').trim(); }).filter(Boolean)
+    .map(t => _riaMasque(t, ctx, jetable, null).replace(_RIA_REPERE, x => (/^\[(Élève|Camarade|Nom de)/.test(x) ? '[un élève]' : x.replace(/ \d+\]$/, ']'))));
+  return l.length < 3 ? [] : l.sort((a, b) => a.localeCompare(b, 'fr'));
+}
+function _riaLignesClasse(cls, per, did, ctx, table, opt, p, sauf) {
   const f = _riaFaitsClasse(cls, per, did, p), L = [], M = t => _riaMasque(t, ctx, table, null), el = n => `${n} élève${n > 1 ? 's' : ''}`, liste = l => l.map(([t, n]) => `${t} (${n})`).join(', ');
   L.push(`Effectif : ${el(f.n)}`);
   L.push(f.moy == null ? 'Résultats de la classe : pas de moyenne' : `Résultats de la classe : ${f.niveau}${f.parler ? `, ${f.evo.txt}${f.evo.ampleur ? ` (évolution ${f.evo.ampleur})` : ''}` : ''}`);
@@ -46799,6 +46810,8 @@ function _riaLignesClasse(cls, per, did, ctx, table, opt, p) {
   if (f.info.neg.length) L.push(`Points à améliorer de la classe : ${M(_riaMotsDits(f.info, 'neg').join(', '))}`);
   if (f.info.txt.trim()) L.push(`Précisions de l'enseignant : ${M(f.info.txt.trim().replace(/\s*\n+\s*/g, ' / '))}`);
   if (opt.prec && f.remPrev.trim()) L.push(`Remarque de classe du ${_riaPerNom(f.prevPer)} : ${M(f.remPrev.trim().replace(/\s*\n+\s*/g, ' '))}`);
+  const rem = sauf && opt.rem ? _riaRemarquesEleves(cls, per, did, sauf, ctx) : [];
+  if (rem.length) L.push(RIA_REMARQUES, ...rem.map(t => '- ' + t));
   return L;
 }
 function _riaCommun(cls, per, n) {
@@ -46812,7 +46825,7 @@ function _riaTexte(cls, per, did, sids, codes, table, demande) {
   for (const sid of [...el.sort((a, b) => codes[a] - codes[b]), ...(sids.includes(RIA_CLASSE) ? [RIA_CLASSE] : [])]) {
     const cl = sid === RIA_CLASSE, j = cl ? RIA_JETON_CLASSE : `[Élève ${codes[sid]}]`;
     table.par['e:' + sid] = j; table.jetons[j] = cl ? 'la classe' : String(S.eleves[sid].prenom || S.eleves[sid].nom || '').trim();
-    const L = cl ? _riaLignesClasse(cls, per, did, ctx, table, opt, p) : _riaLignes(cls, sid, per, did, ctx, table, opt, p);
+    const L = cl ? _riaLignesClasse(cls, per, did, ctx, table, opt, p, demande ? null : el) : _riaLignes(cls, sid, per, did, ctx, table, opt, p);
     if (demande) { L.push(`Remarque actuelle : ${_riaMasque(demande.actuelle.replace(/\s*\n+\s*/g, ' '), ctx, table, sid)}`); L.push(`Modification demandée : ${_riaMasque(demande.quoi.replace(/\s*\n+\s*/g, ' '), ctx, table, sid)}`); }
     parts.push(`### ${j}\n${L.join('\n')}`);
   }
@@ -46829,8 +46842,8 @@ function _riaSections(texte) {
   return { commun, eleves };
 }
 // Ce que l'app ajoute aux consignes de l'utilisateur : repères, longueur, forme de la réponse.
-// `eleves`, `classe` : ce que contient l'envoi.
-function _riaTechnique(retouche, eleves, classe) {
+// `eleves`, `classe` : ce que contient l'envoi ; `tendances` : il y a des remarques d'élèves dont tirer celle de la classe.
+function _riaTechnique(retouche, eleves, classe, tendances) {
   const p = _riaPrefs(), max = _remMax();
   return `## Forme de la réponse (ajoutée par l'application)
 ${eleves ? `- Chaque élève est désigné par un repère entre crochets, par exemple [Élève 3] : écris ce repère exactement à la place de son prénom, au moins une fois. Garde tels quels les autres repères entre crochets, sans chercher qui ils désignent.
@@ -46838,13 +46851,14 @@ ${eleves ? `- Chaque élève est désigné par un repère entre crochets, par ex
 - « (très marqué) » ou « (léger) » après un mot en donne la force, à rendre par la formulation : « bavard (très marqué) » → beaucoup trop bavard ; « bavard (léger) » → quelques bavardages. Sans indication, le mot vaut tel quel.
 ${eleves ? `- Longueur${classe ? ' pour un élève' : ''} : ${p.phrases} phrases, environ ${p.cible} caractères, jamais plus de ${max}.
 ` : ''}${classe ? `- ${RIA_JETON_CLASSE} est la remarque générale sur toute la classe : suis la partie « Remarque de classe » des consignes. Parle du groupe (ambiance, investissement, travail), jamais d'un élève en particulier, même sans le nommer. N'écris ni repère entre crochets, ni nombre d'élèves : dis « la plupart », « plusieurs », « quelques élèves ».
-- Longueur pour la classe : ${p.phrasesCls} phrases, environ ${p.cibleCls} caractères, jamais plus de ${max}.
+${tendances ? `- Pour la classe, pars de l'ensemble des remarques des élèves (${eleves ? 'celles que tu rédiges ici, et ' : ''}celles qui sont fournies) : écris la sienne en dernier, en dégageant ce qui revient souvent et les comportements de groupe (« un petit groupe moteur », « plusieurs élèves bavards »). Un trait présent chez un seul élève n'est pas une tendance : n'en parle pas. Ce que l'enseignant dit de la classe passe avant ce que tu déduis.
+` : ''}- Longueur pour la classe : ${p.phrasesCls} phrases, environ ${p.cibleCls} caractères, jamais plus de ${max}.
 ` : ''}${retouche ? '- Réécris la « Remarque actuelle » en suivant la « Modification demandée » ; garde ce qu\'elle ne demande pas de changer.\n' : ''}- Réponds uniquement par un objet JSON de la forme de « reponse_attendue » : une entrée par ${eleves ? 'élève' : 'repère'}${eleves && classe ? ' et une pour la classe' : ''}, son repère exact dans « eleve », la remarque en texte simple, d'un seul tenant, dans « remarque ».`;
 }
 // Les consignes complètes pour ce texte : une seule source pour l'envoi et pour ce que montre la relecture.
 function _riaConsignesPour(texte, retouche) {
   const e = _riaSections(texte).eleves, cl = e.some(x => x.eleve === RIA_JETON_CLASSE);
-  return _riaConsignes().trim() + '\n\n' + _riaTechnique(retouche, !cl || e.length > 1, cl);
+  return _riaConsignes().trim() + '\n\n' + _riaTechnique(retouche, !cl || e.length > 1, cl, cl && (e.length > 1 || e.some(x => x.donnees.includes(RIA_REMARQUES))));
 }
 function _riaContenu(texte, retouche) {
   const s = _riaSections(texte);
@@ -47123,13 +47137,14 @@ function _riaLigneHTML(sid) {
       <div class="ria-res">${f.moy == null ? '<span class="ria-mu">Pas de moyenne</span>' : `<b>${_fmtMean(f.moy)}</b> ${_escName(f.niveau)}`} ${vie}</div>
       ${_riaEvoHTML(f, sid)}
       <button type="button" class="ria-inf${res ? '' : ' vide'}" onclick="openRiaInfo('${q}')" title="Tes infos sur ${cl ? 'la classe' : 'l\'élève'} : mots à cliquer et texte libre">${res ? _escName(res) : cl ? '+ Ajouter des infos sur la classe' : '+ Ajouter des infos'}</button>
+      ${cl ? '<div class="ria-mu" style="font-size:.85em;margin-top:4px;">Claude s\'appuie aussi sur les remarques des élèves.</div>' : ''}
     </div>
     <div class="ria-d">
       <textarea class="rem-txt ria-txt" data-sid="${_escAttr(sid)}" aria-label="${cl ? 'Remarque générale de la classe' : `Remarque de ${_escAttr(stu.prenom + ' ' + stu.nom)}`}" placeholder="${en ? 'Claude rédige…' : cl ? 'Pas encore de remarque générale' : 'Pas encore de remarque'}" oninput="_riaSaisie(this)"${en ? ' readonly' : ''}>${_escName(t)}</textarea>
       <div class="ria-b">
         <span class="ria-s" data-s>${_riaStatutHTML(sid)}</span>
         ${en ? '' : `<span class="ria-tons">${p && p.h.length > 1 ? `<button type="button" onclick="_riaVers('${q}',-1)"${p.i ? '' : ' disabled'} title="Version précédente" aria-label="Version précédente">‹</button><span class="ria-mu">${p.i + 1}/${p.h.length}</span><button type="button" onclick="_riaVers('${q}',1)"${p.i < p.h.length - 1 ? '' : ' disabled'} title="Version suivante" aria-label="Version suivante">›</button>` : ''}
-        ${t.trim() ? _RIA_TONS.map((x, i) => `<button type="button" onclick="_riaRetouche('${q}',${i})" title="Claude réécrit cette remarque seulement">${x[0]}</button>`).join('') + `<button type="button" onclick="_riaRetouche('${q}',-1)" title="Dis avec tes mots ce qu'il faut changer">Ta consigne…</button>` : `<button type="button" onclick="_riaUn('${q}')">🤖 Rédiger</button>`}</span>`}
+        ${t.trim() ? (cl ? `<button type="button" onclick="_riaUn('${q}')" title="Nouvelle version, d'après les remarques des élèves et tes infos sur la classe">🤖 Refaire</button>` : '') + _RIA_TONS.map((x, i) => `<button type="button" onclick="_riaRetouche('${q}',${i})" title="Claude réécrit cette remarque seulement">${x[0]}</button>`).join('') + `<button type="button" onclick="_riaRetouche('${q}',-1)" title="Dis avec tes mots ce qu'il faut changer">Ta consigne…</button>` : `<button type="button" onclick="_riaUn('${q}')">🤖 Rédiger</button>`}</span>`}
         <button type="button" class="ria-ok" data-ok onclick="_riaEnregistrer('${q}')" title="Enregistrer cette remarque dans le bulletin"${_riaAttend(sid) && !en ? '' : ' style="display:none"'}>✓ Enregistrer</button>
       </div>
     </div>
@@ -47198,11 +47213,12 @@ function _riaMonter(sids, quoi) {
   return (_riaEnvoi = { cle: _riaCleLot(_ria.cid, _ria.did, _ria.per), sids, codes, table, texte, origine: texte, ctx, quoi, retouche: !!quoi, encours: false, recus: new Set() });
 }
 function _riaOccupe() { if (_riaEnvoi && _riaEnvoi.encours) { toast('⏳ Un envoi est déjà en cours : attends sa réponse.', 'warn'); return true; } return false; }
-// Un seul élève : si rien n'est à vérifier dans le texte, l'envoi part sans repasser par la relecture.
+// Une seule remarque : si rien n'est à vérifier dans le texte, l'envoi part sans repasser par la relecture.
+// ⚠️ Sauf si des remarques d'élèves sont jointes (la classe) : autant de textes libres se relisent toujours.
 function _riaUn(sid, quoi) {
   if (_riaOccupe()) return;
   const st = _riaMonter([sid], quoi || null), v = _riaVerifie(st.texte, st.ctx, _riaIgnores);
-  if (!_riaCle() || v.noms.length || v.mots.length || v.sante.length) return _riaRelire();
+  if (!_riaCle() || st.texte.includes(RIA_REMARQUES) || v.noms.length || v.mots.length || v.sante.length) return _riaRelire();
   _riaPartir();
 }
 function _riaRetouche(sid, i) {
@@ -47215,7 +47231,7 @@ function _riaRelire() {
   document.getElementById('mriaenv-txt').value = st.texte;
   document.getElementById('mriaenv-cons').textContent = _riaConsignesPour(st.texte, st.retouche);
   document.getElementById('mriaenv-ok').checked = false;
-  document.getElementById('mriaenv-opts').innerHTML = [['moy', 'Moyenne'], ['vie', 'Oublis et travail non fait'], ['prec', 'Remarque précédente'], ['abs', 'Absences et retards']].map(([k, t]) => `<label><input type="checkbox"${o[k] ? ' checked' : ''} onchange="_riaOption('${k}',this)"> ${t}</label>`).join('');
+  document.getElementById('mriaenv-opts').innerHTML = [['moy', 'Moyenne'], ['vie', 'Oublis et travail non fait'], ['prec', 'Remarque précédente'], ...(!st.retouche && st.sids.includes(RIA_CLASSE) && _riaRemarquesEleves(S.classes[_ria.cid], _ria.per, _ria.did, st.sids, st.ctx).length ? [['rem', 'Remarques des élèves (pour la classe)']] : []), ['abs', 'Absences et retards']].map(([k, t]) => `<label><input type="checkbox"${o[k] ? ' checked' : ''} onchange="_riaOption('${k}',this)"> ${t}</label>`).join('');
   _riaRelireMaj();
   openMod('mriaenv');
 }
@@ -47226,6 +47242,7 @@ function _riaOption(k, el) {
     const cls = S.classes[_ria.cid], table = _riaTable(), r = _riaTexte(cls, _ria.per, _ria.did, st.sids, st.codes, table, st.quoi ? { actuelle: _riaTexteDe(st.sids[0]), quoi: st.quoi } : null);
     Object.assign(st, { table, texte: r.texte, origine: r.texte, ctx: r.ctx });
     document.getElementById('mriaenv-txt').value = st.texte;
+    document.getElementById('mriaenv-cons').textContent = _riaConsignesPour(st.texte, st.retouche);
     _riaRelireMaj();
   };
   if (st.texte !== st.origine) return _uiConfirm({ title: 'Refaire le texte ?', message: 'Tu as corrigé ce texte à la main : changer les données le refait et perd tes corrections.', okLabel: 'Refaire le texte', onOk: go, onCancel: () => { el.checked = !oui; } });
