@@ -154,7 +154,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 - **Quatre types** : A (mini-notes), B (passations de compétences), C (sommative par exercices), D (sommative par compétences, chaque question évaluée par un niveau).
 - Saisie en tableur ou en fiche par élève, codes absent / non noté, commentaires par cellule, ajustement de la note finale avec motif (triche, retard, bonus), mini-calculatrice dans les cellules, noms abrégés automatiques.
 - **Multi-classes, multi-périodes** (semestres ou trimestres), dates et créneaux par classe et par groupe, évaluations facultatives et diagnostiques, coefficients, barèmes variés.
-- 🤖 **Remarques du bulletin avec Claude** (facultatif) : vous cochez quelques mots par élève, l'app y ajoute le niveau des résultats et l'évolution, Claude propose les remarques de toute la classe ; vous les ajustez une à une avant de les enregistrer. Données anonymes, consignes modifiables ([modèle](./docs/consignes-remarques-modele.md)).
+- 🤖 **Remarques du bulletin avec Claude** (facultatif) : vous cochez quelques mots par élève, l'app y ajoute le niveau des résultats et l'évolution, Claude propose les remarques de toute la classe et la remarque générale ; vous les ajustez une à une avant de les enregistrer. Données anonymes, consignes modifiables ([modèle](./docs/consignes-remarques-modele.md)).
 - **Bilan des notes** et **Bilan des compétences** par période et par discipline, remarques de bulletin, éléments travaillés, **mentions de conseil de classe** configurables, comparaison entre classes.
 - **Disciplines multiples** par classe, bilans séparés par discipline.
 - **Export tableur** XLSX ou ODS, un classeur par classe, mis en forme ; export vers l'ENT.

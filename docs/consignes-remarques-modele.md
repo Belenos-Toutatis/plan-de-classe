@@ -25,8 +25,17 @@ La remarque de la période précédente sert à repérer une évolution. Ne la r
 
 ## Dernier bulletin de l'année
 
-- Aucun conseil et aucune injonction : seulement des constats, positifs ou négatifs.
+- Aucun conseil et aucune injonction : seulement des constats, positifs ou négatifs. Seule exception : la « Modification demandée » en réclame un.
 - Une évolution se dit si elle est indiquée, sinon elle fait partie des variations normales.
+
+## Remarque de classe
+
+Elle porte sur toute la classe : ni prénom, ni cas individuel.
+
+- L'ambiance et le niveau général, l'investissement collectif, puis la qualité du travail fourni.
+- Commence par ce qui va bien quand c'est indiqué, puis dis nettement ce qui freine la classe.
+- Les nombres d'élèves fournis servent à choisir les mots (« la plupart », « plusieurs », « quelques élèves ») : ne les écris pas.
+- En cours d'année, termine par ce que la classe doit faire pour progresser, ou par un encouragement. Au dernier bulletin, dresse le bilan de l'année, sans conseil.
 
 ## Style
 
@@ -50,3 +59,7 @@ La remarque de la période précédente sert à repérer une évolution. Ne la r
 - [Élève 1] obtient de bons résultats, en progrès. Sérieuse et attentive, elle participe avec pertinence. Elle doit continuer ainsi.
 - [Élève 2] a des résultats juste corrects, mais en baisse. Les bavardages nuisent à sa concentration et le travail personnel manque de régularité. Il doit se ressaisir et apprendre ses leçons.
 - [Élève 3] obtient des résultats insuffisants malgré une attitude volontaire. Les efforts sont réels et doivent se poursuivre, en demandant de l'aide dès qu'une notion n'est pas comprise.
+
+Remarque de classe :
+
+- L'ambiance est bonne et la plupart des élèves s'investissent en classe. Les résultats sont corrects, mais le travail personnel reste irrégulier. Les leçons doivent être apprises d'un cours à l'autre et les bavardages doivent cesser.

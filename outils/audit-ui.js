@@ -261,9 +261,10 @@ window.__dynRun = async function (only) {
   ];
   // 🤖 Remarques par IA (v2.181.0) : l'atelier avec une proposition, une remarque trop longue et une
   // expression interdite ; la relecture avec un nom, un mot suspect et un mot de santé ; les réglages.
-  const riaProp = () => { const l = _riaSids(); [`${S.eleves[l[0]].prenom} obtient de bons résultats.`, 'Ses performances sont bonnes. '.repeat(30)].forEach((t, i) => l[i] && _riaVersion(l[i], t)); renderRia(); };
+  const riaProp = () => { const l = _riaSids(); _riaVersion(RIA_CLASSE, `${S.eleves[l[0]].prenom} mène un groupe agréable.`); [`${S.eleves[l[0]].prenom} obtient de bons résultats.`, 'Ses performances sont bonnes. '.repeat(30)].forEach((t, i) => l[i] && _riaVersion(l[i], t)); renderRia(); };
   calls.push(['ria', () => { openRia(); riaProp(); }], ['riaErr', () => { openRia(); _ria.err = 'La clé est refusée.'; _riaBarre(); }], ['riaSeul', () => openRia(sid)],
     ['riaEnv', () => { openRia(); _riaMonter(_riaSids().slice(0, 4), null); _riaEnvoi.texte += `\nPrécisions : parle avec Zébulon, suivi PAP, aide ${S.eleves[sid].prenom}`; _riaRelire(); document.querySelectorAll('#mriaenv details').forEach(d => { d.open = true; }); }],
+    ['riaInfoCls', () => { openRia(); _riaInfoEcrire(cls.id, RIA_CLASSE, _ria.per, _ria.did, { pos: ['entraide', 'groupe moteur'], fort: ['entraide'], neg: ['bavardages'], leger: ['bavardages'] }); openRiaInfo(RIA_CLASSE); }],
     ['riaCol', () => { openRia(); _riaCollerUI(); }], ['riaInfo', () => { openRiaInfo(sid); const b = document.querySelectorAll('#mriainfo .ria-w'); b.forEach((x, i) => { if (i % 4 === 0) { x.classList.add('on'); } }); }]);
   for (const k of ['mots', 'niveaux', 'evo', 'consignes', 'claude']) calls.push(['riaReg-' + k, () => openRiaReg(k)]);
   const rec = Object.values(S.attendance?.[cls.id] || {})[0];

@@ -56,7 +56,7 @@ test('remarques IA : évolution — mots selon la moyenne, seuil de deux points,
 test('remarques IA : infos — par période, entrée vide retirée, purge élève et classe', () => {
   classe();
   ev(`_riaInfoEcrire('c1','e1','S1',null,{ pos: ['sérieux'], txt: ' ok ' }); _riaInfoEcrire('c1','e1','S2',null,{ prog: false });`);
-  assert.deepEqual(get(`_riaInfo('c1','e1','S1')`), { pos: ['sérieux'], neg: [], cons: [], txt: ' ok ', prog: null });
+  assert.deepEqual(get(`_riaInfo('c1','e1','S1')`), { pos: ['sérieux'], neg: [], cons: [], fort: [], leger: [], txt: ' ok ', prog: null });
   assert.equal(get(`_riaInfo('c1','e1','S2')`).prog, false);
   ev(`_riaInfoEcrire('c1','e1','S1',null,{ pos: [], txt: '' })`);
   assert.deepEqual(Object.keys(get(`S.bulletinIA.c1[__D].e1`)), ['S2']);
@@ -204,4 +204,66 @@ test('remarques IA : passage trimestres → semestres, les infos de T1 et T2 se 
 
 test('remarques IA : le modèle de consignes de l\'app est celui de docs/', () => {
   assert.equal(ev('_riaModele()'), fs.readFileSync(path.join(__dirname, '..', 'docs', 'consignes-remarques-modele.md'), 'utf8').replace(/\r\n/g, '\n'));
+});
+
+// ── v2.182.0 : remarque de la classe entière, nuances des mots ──
+test('remarques IA : nuances — normal, très marqué, léger, décoché ; un conseil n\'en a pas', () => {
+  classe();
+  ev(`renderRiaInfo = function(){}; globalThis.CSS = globalThis.CSS || { escape: x => x }; _riaI = { cid: 'c1', did: __D, per: 'S1', sid: 'e1', list: ['e1'] };`);
+  const clic = (k, w) => { ev(`_riaMot('${k}','${w}')`); return get(`_riaInfo('c1','e1','S1')`); };
+  let i = clic('neg', 'bavard'); assert.deepEqual([i.neg, i.fort, i.leger], [['bavard'], [], []]);
+  i = clic('neg', 'bavard'); assert.deepEqual([i.neg, i.fort, i.leger], [['bavard'], ['bavard'], []]);
+  assert.deepEqual(get(`_riaMotsDits(_riaInfo('c1','e1','S1'), 'neg')`), ['bavard (très marqué)']);
+  i = clic('neg', 'bavard'); assert.deepEqual([i.neg, i.fort, i.leger], [['bavard'], [], ['bavard']]);
+  assert.match(ev(`_riaTexte(S.classes.c1, 'S1', null, ['e1'], { e1: 1 }, _riaTable()).texte`), /Points à améliorer : bavard \(léger\)/);
+  assert.equal(ev(`_riaInfoResume(_riaInfo('c1','e1','S1'))`), 'bavard (un peu)');
+  i = clic('neg', 'bavard'); assert.deepEqual([i.neg, i.fort, i.leger], [[], [], []]);
+  assert.equal(get(`S.bulletinIA.c1[__D].e1.S1 || null`), null, 'rien ne reste');
+  clic('cons', 'participer'); i = clic('cons', 'participer'); assert.deepEqual([i.cons, i.fort], [[], []]);
+  ev('_riaI = null');
+});
+
+test('remarques IA : classe entière — des nombres, aucun élève ; mot d\'un seul élève tu', () => {
+  classe();
+  ev(`Object.assign(__M.S1, { e1: 9, e2: 15, e3: 12 }); Object.assign(__M.S2, { e1: 13.5, e2: 14.5, e3: 14 }); _bilanSidsFor = () => ['e1','e2','e3','e4'];
+      _riaInfoEcrire('c1','e1','S2',null,{ neg: ['bavard', 'insolent'], fort: ['bavard'] }); _riaInfoEcrire('c1','e2','S2',null,{ neg: ['bavard'], fort: ['bavard'] }); _riaInfoEcrire('c1','e3','S2',null,{ neg: ['bavard'], txt: 'secret de Constant' });
+      _riaInfoEcrire('c1',RIA_CLASSE,'S2',null,{ pos: ['ambiance agréable'], txt: 'Élise et Zoé BERNARD mènent la 3A' });
+      _setBulletinClassRemarque('c1','S1','La classe de M. Dupuis progresse.');
+      _rwVieEvents = s => ({ oubli: Array(5).fill(0), nt: Array(s.id === 'e2' ? 4 : 0).fill(0), rem: [], abs: [], ret: [] });
+      globalThis.__cod = _riaCodes(['_classe','e1','e2']); globalThis.__t = _riaTable();`);
+  assert.equal(ev('__cod._classe'), 0); assert.deepEqual([ev('__cod.e1'), ev('__cod.e2')].sort(), [1, 2]);
+  const seul = ev(`_riaTexte(S.classes.c1, 'S2', null, ['_classe'], { _classe: 0 }, __t).texte`);
+  for (const mot of ['Élise', 'Zoé', 'BERNARD', 'Constant', 'Dupuis', '3A', 'secret', 'insolent']) assert.ok(!seul.includes(mot), mot);
+  const s = get(`_riaSections(${JSON.stringify(seul)})`).eleves;
+  assert.equal(s.length, 1); assert.equal(s[0].eleve, '[Classe entière]');
+  assert.deepEqual(s[0].donnees.slice(0, 3), ['Effectif : 4 élèves', 'Résultats de la classe : Bons résultats, et en progrès (évolution nette)', 'Moyenne de la classe : 14/20 (premier semestre : 12/20)']);
+  assert.ok(s[0].donnees.includes('Nombre d\'élèves par niveau : bons résultats (2), assez bons résultats (1), sans moyenne (1)'), s[0].donnees.join('|'));
+  assert.deepEqual(get(`_riaVerifie(${JSON.stringify(seul)}, _riaContexte(S.classes.c1, {}), new Set())`), { noms: [], mots: [], sante: [] }, 'rien à vérifier : une retouche part directement');
+  assert.ok(s[0].donnees.includes('Points à améliorer notés chez plusieurs élèves : bavard (3, dont 2 très marqué)'), s[0].donnees.join('|'));
+  assert.ok(s[0].donnees.includes('Matériel souvent oublié : 4 élèves')); assert.ok(!seul.includes('Travail souvent'), 'un seul élève : tu');
+  // Consignes jointes : selon ce que contient l'envoi.
+  const c = t => JSON.parse(ev(`_riaContenu(${JSON.stringify(t)}, false)`)).consignes;
+  assert.match(c(seul), /\[Classe entière\] est la remarque générale/); assert.doesNotMatch(c(seul), /Chaque élève est désigné/);
+  const tout = ev(`_riaTexte(S.classes.c1, 'S2', null, ['_classe','e1'], { _classe: 0, e1: 1 }, _riaTable()).texte`);
+  assert.deepEqual(get(`_riaSections(${JSON.stringify(tout)})`).eleves.map(x => x.eleve), ['[Élève 1]', '[Classe entière]']); assert.match(tout, / 1 élève\./);
+  assert.match(c(tout), /Chaque élève est désigné/); assert.match(c(tout), /Longueur pour la classe/);
+  const eleve = ev(`_riaTexte(S.classes.c1, 'S2', null, ['e1'], { e1: 1 }, _riaTable()).texte`); assert.doesNotMatch(c(eleve), /\[Classe entière\]/);
+});
+
+test('remarques IA : classe entière — lue, relue, enregistrée à sa place, une seule annulation', () => {
+  classe();
+  const lire = t => get(`[..._riaLire(${JSON.stringify(t)})]`);
+  assert.deepEqual(lire('{"remarques":[{"eleve":"[Classe entière]","remarque":"A"},{"eleve":"[Élève 1]","remarque":"B"}]}'), [[0, 'A'], [1, 'B']]);
+  assert.deepEqual(lire('### [Classe entière]\nLa classe progresse.\n\n### [Élève 1]\nB'), [[0, 'La classe progresse.'], [1, 'B']]);
+  ev(`_bilanSidsFor = () => ['e1','e2']; globalThis.__L = { codes: null, table: null, props: {} }; _riaLot = () => __L; _ria = { cid: 'c1', did: __D, per: 'S1', seul: null, lot: __L };
+      globalThis.__st = { cle: _riaCleLot('c1', __D, 'S1'), sids: ['_classe','e1'], codes: { _classe: 0, e1: 1 }, table: { jetons: { '[Élève 1]': 'Élise', '[Classe entière]': 'la classe' }, par: {} }, recus: new Set() };
+      _riaRecevoir(__st, '{"remarques":[{"eleve":"[Classe entière]","remarque":"Bonne ambiance."},{"eleve":"[Élève 1]","remarque":"[Élève 1] progresse."}]}');`);
+  assert.deepEqual(get('_riaCibles()'), ['_classe', 'e1', 'e2']); assert.equal(ev(`_getBulletinClassRemarque('c1','S1')`), '');
+  assert.deepEqual(get(`_riaAlertes('Bonne ambiance.', '_classe', [])`), []);
+  assert.deepEqual(get(`_riaAlertes('Élise mène le groupe.', '_classe', [])`), ['nomme Élise']);
+  ev('_evalFlushUndo(); globalThis.__n = undoStack.length; _riaEnregistrer();');
+  assert.equal(ev(`_getBulletinClassRemarque('c1','S1')`), 'Bonne ambiance.'); assert.equal(ev(`_getBulletinRemarque('c1','e1','S1')`), 'Élise progresse.');
+  assert.equal(ev('undoStack.length - __n'), 1); assert.equal(ev('_riaCibles().filter(_riaAttend).length'), 0);
+  ev(`_ria.seul = 'e1'`); assert.deepEqual(get('_riaCibles()'), ['e1'], 'depuis la fiche : cet élève seulement');
+  ev('_ria = null');
 });
