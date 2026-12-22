@@ -217,7 +217,18 @@ Seul modèle capable d'exprimer les règles asymétriques : E exclut les avertis
 #### Couverture
 Exports XLSX/ODS (synthèse + bilan période) et scrape Copier/CSV bouclent sur le catalogue. `_validateImport` whiteliste `conseilMentions` + `conseilIncompat`. `_purgeStudentRefs` / `_purgeClassRefs` inchangés (keyés par sid/classId, agnostiques à la forme du feuillet). Tests de régression dans `test/run.test.js` (migration, incompatibilités, purge).
 
-### Export Copier / CSV — modale de sélection des colonnes (`mbilan-export`)
+### 📤 Exporter… — une seule fenêtre pour les deux bilans (`mbilan-export`, v2.181.0)
+
+Demande de l'utilisateur (« trop de boutons pour l'export, et ça se recoupe »). Copier, CSV, Export ENT et XLSX / ODS étaient quatre boutons dans chacun des deux bilans ; Copier et CSV ouvraient la même fenêtre, Export ENT n'était qu'un choix de colonnes. Reste **📤 Exporter…** (`_bilanOpenExport('notes' | 'comp', vue?)`), à côté de 🖨 Imprimer. **🏫 Vers MBN… reste un bouton à part** : il saisit dans MBN, et le code du favori cite ce chemin (y toucher obligerait à reglisser le favori).
+
+- **Contenu** (`_BILAN_EXPORTS`, boutons `_bilanExportSetVue`) : *Tableau affiché* (`_bilanScrapeTableForExport` / `_bilanCompData`) ou *pour l'ENT*, par ordre alphabétique, sans lignes de la classe (`_bilanNotesEntData` : moyenne et remarque ; `_bilanCompEntData` : niveaux seuls, « — » = non évalué). Un nouveau contenu = une fonction qui rend `{ head, kinds, body, foot }`, rien d'autre. Dernier contenu et colonnes décochées retenus par bilan et par contenu (`_bilanExportKey`).
+- **Un seul texte de sortie** : `_bilanExportText(sep)` (`;` fichier, tabulation presse-papier), avec `_csvCellGuard` des deux côtés — la copie du Bilan des notes ne l'avait pas.
+- **Infos et évolution** (colonnes `.ria-col`, notes personnelles) : proposées si elles sont affichées, **jamais cochées d'avance**.
+- **Titres exportés** : `data-export` sur les `<th>` (« Moyenne /20 », « Remarque », « Conseil ») ; le « × » du coefficient (`.bcoef-x`) est retiré du nom du devoir. Avant : « Moyenne ⚙/20 », « 📝 ».
+- `_bilanCompStateNow()` : le bilan des compétences n'est exporté que s'il est celui de la classe du bandeau (une classe sans évaluation laissait exporter la classe d'avant).
+- Vérifié à la mise en place : textes ENT et tableaux de compétences identiques à l'ancien code, au caractère près (deux périodes, codes et domaines).
+
+### (Historique, avant v2.181.0) Export Copier / CSV — modale de sélection des colonnes
 
 Les boutons **📋 Copier tout** et **💾 CSV** du Bilan des notes ouvrent désormais une modale intermédiaire qui liste **toutes les colonnes du tableau affiché** (en-têtes scrapés depuis le DOM) avec checkbox. L'utilisateur coche/décoche, puis confirme → export filtré dans l'ordre du tableau.
 
@@ -430,4 +441,5 @@ Ce fichier garde le texte d'origine de ses notes : des noms qu'il cite ont été
 - Retirés en v2.131.0 (2026-10-08) — fenêtres de consultation des évaluations refaites : `_evalCrossTabCellHTML`, `_evalRenderBilanComps`.
 - Retirés en v2.180.0 (2026-12-11) — code mort : 92 fonctions que plus rien n'appelait, restes de fenêtres refaites avant : `_bilanBuildRows`, `_evalEditDelete`, `_evalOpenBilanComps`, `_evalOpenBilanCompsForEval`, `_evalSeatLabelAtTime`.
 - Jamais dans le code sous ce nom (exemple, mot descriptif, clé composée, nom d'outil ou du navigateur) : `_bsynth`, `_comp`, `planClasse_evhelp_bilan`, `planClasse_evhelp_comp`, `planClasse_evhelp_notes`.
+- v2.181.0 : `_bilanCopyAll`, `_bilanDownloadCsv`
 <!-- noms-disparus:fin -->

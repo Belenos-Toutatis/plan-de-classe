@@ -47,7 +47,7 @@ Tri par nom, par 📦 matériel oublié, par 📝 travail non fait, par 🚫 abs
 
 ### Bilan des notes — synthèse de la période pour le bulletin
 
-Une colonne par évaluation (note /20 colorée selon le barème), moyenne pondérée, rang, remarque de bulletin par élève et mentions de conseil de classe. Sélecteurs de discipline et de période, comparaison entre classes, copie ou export CSV.
+Une colonne par évaluation (note /20 colorée selon le barème), moyenne pondérée, rang, remarque de bulletin par élève et mentions de conseil de classe. Sélecteurs de discipline et de période, comparaison entre classes, export (📤 Exporter… : tableau affiché ou moyenne et remarque pour l'ENT, colonnes au choix, copie ou CSV).
 
 ![Bilan des notes](./docs/screenshots/bilan-notes.png)
 
@@ -154,6 +154,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 - **Quatre types** : A (mini-notes), B (passations de compétences), C (sommative par exercices), D (sommative par compétences, chaque question évaluée par un niveau).
 - Saisie en tableur ou en fiche par élève, codes absent / non noté, commentaires par cellule, ajustement de la note finale avec motif (triche, retard, bonus), mini-calculatrice dans les cellules, noms abrégés automatiques.
 - **Multi-classes, multi-périodes** (semestres ou trimestres), dates et créneaux par classe et par groupe, évaluations facultatives et diagnostiques, coefficients, barèmes variés.
+- 🤖 **Remarques du bulletin avec Claude** (facultatif) : vous cochez quelques mots par élève, l'app y ajoute le niveau des résultats et l'évolution, Claude propose les remarques de toute la classe ; vous les ajustez une à une avant de les enregistrer. Données anonymes, consignes modifiables ([modèle](./docs/consignes-remarques-modele.md)).
 - **Bilan des notes** et **Bilan des compétences** par période et par discipline, remarques de bulletin, éléments travaillés, **mentions de conseil de classe** configurables, comparaison entre classes.
 - **Disciplines multiples** par classe, bilans séparés par discipline.
 - **Export tableur** XLSX ou ODS, un classeur par classe, mis en forme ; export vers l'ENT.
@@ -308,7 +309,8 @@ Identité élèves (nom, prénom, civilité, classe), groupes G1/G2/G3, statuts 
 
 - `localStorage` du navigateur (votre device)
 - Fichiers JSON dans le dossier que vous choisissez (sync auto, exports manuels, backups horodatés)
-- **Aucune donnée envoyée sur Internet** — pas de serveur, pas de compte, pas d'inscription, pas de tracking
+- **Aucune donnée envoyée sur Internet** — pas de serveur, pas de compte, pas d'inscription, pas de tracking. Une seule exception, facultative et sur clic : les remarques par IA, ci-dessous
+- 🤖 **Remarques par IA** : si vous l'utilisez, avec votre propre clé d'API, un texte **anonyme** part vers Claude (Anthropic, États-Unis). Les élèves y sont des numéros tirés au hasard, et vous relisez le texte avant l'envoi. Les noms et les aménagements ne partent pas ; la clé reste dans votre navigateur. La fonction se coupe dans ⚙ Réglages
 - 🎙 **Sonomètre** : le micro n'est analysé qu'**en temps réel et en local** — **aucun son n'est enregistré ni transmis**. L'accès au micro exige un contexte sécurisé (HTTPS ou `localhost`) et votre autorisation explicite.
 - ⏲ **Minuteur** : sons générés localement (oscillateurs) et synthèse vocale du navigateur — **rien n'est enregistré ni transmis**.
 

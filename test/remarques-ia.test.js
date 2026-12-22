@@ -1,0 +1,207 @@
+// 🤖 Remarques du bulletin par une IA (v2.181.0) : niveaux et évolution, infos par élève,
+// anonymisation (aucun nom ne part), texte envoyé, requête, lecture de la réponse, purge.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { loadApp } = require('./harness');
+
+const sb = loadApp();
+const ev = c => sb.__TESTEVAL(c);
+const get = c => JSON.parse(ev('JSON.stringify(' + c + ')') ?? 'null');
+ev(`save=function(){}; toast=function(m){ globalThis.__toast = m; }; _updateDirtyIndicator=function(){};
+    _uiConfirm=function(o){ globalThis.__conf = o; }; renderRia=function(){}; _riaBarre=function(){}; _riaLigne=function(){};`);
+
+function classe() {
+  ev(`S = { classes: { c1: { id: 'c1', nom: '3A', eleves: ['e1','e2','e3','e4'], rooms: {}, aesh: [{ nom: 'Mme Pichon' }] }, c2: { id: 'c2', nom: '4B', eleves: ['x1'], rooms: {} } },
+      eleves: { e1: { id: 'e1', nom: 'MARTIN', prenom: 'Élise', civilite: 'F', classe_id: 'c1', gevasco: true, notes: 'secret' },
+                e2: { id: 'e2', nom: 'DE LA ROCHE', prenom: 'Jean-Édouard', civilite: 'M', classe_id: 'c1' },
+                e3: { id: 'e3', nom: 'PETIT', prenom: 'Constant', civilite: 'M', classe_id: 'c1' },
+                e4: { id: 'e4', nom: 'MOYEN', prenom: 'Lucas', civilite: 'M', classe_id: 'c1' },
+                x1: { id: 'x1', nom: 'BERNARD', prenom: 'Zoé', civilite: 'F', classe_id: 'c2' } },
+      salles: {}, evaluations: {}, evalPrefs: { periodMode: 'semestre' }, profile: { nom: 'M. Dupuis' } };
+    postLoadHook(); S.cur = 'c1';
+    globalThis.__D = _curCh('c1'); globalThis.__M = { S1: {}, S2: {} };
+    _computeStudentMeanForPeriod = (c, s, p) => __M[p]?.[s] ?? null;`);
+}
+const ctx = codes => ev(`globalThis.__C = _riaContexte(S.classes.c1, ${JSON.stringify(codes || { e1: 1, e2: 2, e3: 3, e4: 4 })}); globalThis.__T = _riaTable();`);
+const masque = (t, sid) => ev(`_riaMasque(${JSON.stringify(t)}, __C, __T, ${JSON.stringify(sid || null)})`);
+const rest = t => ev(`_riaRestaure(${JSON.stringify(t)}, __T)`);
+
+test('remarques IA : niveau des résultats — borne basse incluse, haute exclue, 20 compris', () => {
+  classe();
+  const n = v => ev(`_riaNiveau(${v})`);
+  for (const [v, t] of [[0, 'Résultats catastrophiques'], [5.99, 'Résultats catastrophiques'], [6, 'Résultats décevants'], [8, 'Résultats insuffisants'], [9.99, 'Résultats insuffisants'], [10, 'Résultats juste corrects'],
+    [11, 'Résultats corrects'], [12, 'Assez bons résultats'], [14, 'Bons résultats'], [16, 'Très bons résultats'], [17.99, 'Très bons résultats'], [18, 'Excellents résultats'], [20, 'Excellents résultats']]) assert.equal(n(v), t, String(v));
+  assert.equal(n('null'), '');
+  // Le niveau suit la moyenne AFFICHÉE : arrondi au demi-point, 9,8 se lit 10.
+  ev('S.evalPrefs.meanGranularity = 0.5'); assert.equal(n(9.8), 'Résultats juste corrects'); ev('delete S.evalPrefs.meanGranularity');
+  ev(`S.evalPrefs.remIA = { niveaux: [[10, 'Haut'], [0, 'Bas']] }`); assert.equal(n(9), 'Bas'); assert.equal(n(10), 'Haut');
+});
+
+test('remarques IA : évolution — mots selon la moyenne, seuil de deux points, choix de l\'enseignant', () => {
+  classe();
+  const e = (a, b) => get(`_riaEvo(${a}, ${b})`);
+  assert.equal(e(13, 15.5).txt, 'mais en baisse'); assert.equal(e(8, 11).txt, 'et en baisse');
+  assert.equal(e(14, 11).txt, 'et en progrès'); assert.equal(e(8, 5).txt, 'mais en progrès');
+  assert.equal(e(12, 10).auto, true); assert.equal(e(12, 10.1).auto, false);
+  assert.equal(e(8, 13).ampleur, 'nette'); assert.equal(e(12, 11).ampleur, 'légère');
+  assert.equal(e(12, null), null);
+  assert.equal(ev('_riaParler(_riaEvo(12, 10.5), { prog: true })'), true);
+  assert.equal(ev('_riaParler(_riaEvo(12, 8), { prog: false })'), false);
+  assert.equal(ev('_riaParler(_riaEvo(12, 8), { prog: null })'), true);
+  assert.equal(ev('_riaParler(null, { prog: true })'), false, 'rien à comparer : on n\'en parle pas');
+});
+
+test('remarques IA : infos — par période, entrée vide retirée, purge élève et classe', () => {
+  classe();
+  ev(`_riaInfoEcrire('c1','e1','S1',null,{ pos: ['sérieux'], txt: ' ok ' }); _riaInfoEcrire('c1','e1','S2',null,{ prog: false });`);
+  assert.deepEqual(get(`_riaInfo('c1','e1','S1')`), { pos: ['sérieux'], neg: [], cons: [], txt: ' ok ', prog: null });
+  assert.equal(get(`_riaInfo('c1','e1','S2')`).prog, false);
+  ev(`_riaInfoEcrire('c1','e1','S1',null,{ pos: [], txt: '' })`);
+  assert.deepEqual(Object.keys(get(`S.bulletinIA.c1[__D].e1`)), ['S2']);
+  ev(`_purgeStudentRefs('e1')`); assert.equal(get(`S.bulletinIA.c1[__D].e1 || null`), null);
+  ev(`_riaInfoEcrire('c1','e2','S1',null,{ txt: 'x' }); _purgeClassRefs('c1')`); assert.equal(get('S.bulletinIA.c1 || null'), null);
+});
+
+test('remarques IA : masquage — noms, prénoms composés, accents, camarades, adultes, courriels', () => {
+  classe(); ctx();
+  assert.equal(masque('Elise MARTIN bavarde avec Jean Edouard', 'e1'), '[Élève 1] bavarde avec [Élève 2]');
+  assert.equal(masque('élise travaille avec zoé'), '[Élève 1] travaille avec [Camarade 1]');
+  assert.equal(masque('vu avec Mme Pichon et M. Dupuis'), 'vu avec [Adulte 1] et [Professeur]'.replace('[Adulte 1]', masque('Mme Pichon')).replace('[Professeur]', masque('M. Dupuis')));
+  assert.doesNotMatch(masque('Mme Pichon, M. Dupuis, Madame Lefort'), /Pichon|Dupuis|Lefort/);
+  assert.equal(masque('elise.martin@exemple.fr ou 06 12 34 56 78'), '[courriel] ou [téléphone]');
+  assert.doesNotMatch(masque('le meilleur de la 3A, mieux que la 4e B'), /3A|4e B/);
+  // Mots courants qui sont aussi des noms : masqués seulement avec une majuscule.
+  assert.equal(masque('petit groupe, constant dans l\'effort, niveau moyen'), 'petit groupe, constant dans l\'effort, niveau moyen');
+  assert.equal(masque('Constant progresse'), '[Élève 3] progresse');
+  assert.equal(masque('Élisée'), 'Élisée', 'pas au milieu d\'un mot');
+});
+
+test('remarques IA : retour des prénoms, avec l\'élision', () => {
+  classe(); ctx(); masque('Élise, Jean-Édouard, Lucas');
+  assert.equal(rest('Le travail de [Élève 1] est sérieux.'), 'Le travail d\'Élise est sérieux.');
+  assert.equal(rest('Il faut que [Élève 1] ose.'), 'Il faut qu\'Élise ose.');
+  assert.equal(rest('Les efforts d\'[Élève 4] paient.'), 'Les efforts de Lucas paient.');
+  assert.equal(rest('[élève 2] obtient'), 'Jean-Édouard obtient');
+  assert.equal(rest('[Élève 9] obtient'), '[Élève 9] obtient', 'repère inconnu laissé');
+});
+
+test('remarques IA : le texte envoyé ne contient aucun nom ni aménagement', () => {
+  classe();
+  ev(`Object.assign(__M.S1, { e1: 9, e2: 15, e3: 12 }); Object.assign(__M.S2, { e1: 13.5, e2: 7, e3: 12.5 });
+      _riaInfoEcrire('c1','e1','S2',null,{ pos: ['sérieux'], cons: ['poursuivre ainsi'], txt: 'Élise aide Zoé BERNARD' });
+      _riaInfoEcrire('c1','e2','S2',null,{ neg: ['bavard'] });
+      _setBulletinRemarque('c1','e2','S1','Jean-Édouard obtient de bons résultats.');
+      _rwVieEvents = s => ({ oubli: Array(s.id === 'e2' ? 5 : 1).fill(0), nt: Array(s.id === 'e2' ? 4 : 3).fill(0), rem: [], abs: [], ret: [] });`);
+  const t = ev(`_riaTexte(S.classes.c1, 'S2', null, ['e1','e2','e3','e4'], { e1: 3, e2: 1, e3: 4, e4: 2 }, globalThis.__T = _riaTable()).texte`);
+  for (const mot of ['Élise', 'MARTIN', 'Édouard', 'ROCHE', 'PETIT', 'Constant', 'Lucas', 'MOYEN', 'Zoé', 'BERNARD', 'Dupuis', 'Pichon', '3A', 'secret', 'PPS', 'evasco']) assert.ok(!t.includes(mot), mot);
+  assert.match(t, /^Bulletin du second semestre, le dernier de l'année : applique la partie « Dernier bulletin de l'année »/);
+  const s = Object.fromEntries(get(`_riaSections(${JSON.stringify(t)})`).eleves.map(x => [x.eleve, x.donnees]));
+  assert.deepEqual(s['[Élève 3]'], ['Accord : féminin', 'Résultats : Assez bons résultats, et en progrès (évolution nette)', 'Moyenne : 13,5/20 (premier semestre : 9/20)', 'Points positifs : sérieux', 'Précisions de l\'enseignant : [Élève 3] aide [Camarade 1]']);
+  assert.deepEqual(s['[Élève 1]'], ['Accord : masculin', 'Résultats : Résultats décevants, et en baisse (évolution nette)', 'Moyenne : 7/20 (premier semestre : 15/20)', 'Travail non fait : 4 fois', 'Matériel oublié : 5 fois', 'Points à améliorer : bavard', 'Remarque du premier semestre : [Élève 1] obtient de bons résultats.']);
+  assert.ok(s['[Élève 4]'].includes('Résultats : Assez bons résultats'), 'petite variation : pas dite');
+  assert.ok(s['[Élève 2]'].includes('Résultats : pas de moyenne'));
+  // Premier semestre : les conseils partent, aucune évolution.
+  ev(`_riaInfoEcrire('c1','e1','S1',null,{ cons: ['participer davantage'] })`);
+  const t1 = ev(`_riaTexte(S.classes.c1, 'S1', null, ['e1'], { e1: 1 }, _riaTable()).texte`);
+  assert.match(t1, /premier semestre : applique la partie « En cours d'année »/); assert.match(t1, /Conseils à donner : participer davantage/); assert.doesNotMatch(t1, /progrès|baisse/);
+  // Le contenu envoyé est un JSON complet, avec consignes et forme de la réponse.
+  const c = JSON.parse(ev(`_riaContenu(${JSON.stringify(t)}, false)`));
+  assert.equal(c.eleves.length, 4); assert.match(c.consignes, /En cours d'année/); assert.match(c.consignes, /jamais plus de 600/);
+});
+
+test('remarques IA : la relecture voit un nom oublié, un mot suspect, la santé', () => {
+  classe(); ctx();
+  const v = t => get(`_riaVerifie(${JSON.stringify(t)}, __C, globalThis.__I)`);
+  ev('globalThis.__I = new Set()');
+  assert.deepEqual(v('### [Élève 1]\nRésultats : Bons résultats'), { noms: [], mots: [], sante: [] });
+  assert.equal(v('### [Élève 1]\naide Zoé en cours').noms.length, 1);
+  assert.deepEqual(v('### [Élève 1]\nparle avec Kévin').mots, ['Kévin']);
+  assert.deepEqual(v('### [Élève 1]\nsuivi PAP et dyslexique').sante, ['PAP', 'dyslexique']);
+  ev(`__I.add('kevin')`); assert.deepEqual(v('### [Élève 1]\nparle avec Kévin').mots, []);
+});
+
+test('remarques IA : lecture de la réponse — JSON, JSON coupé, texte', () => {
+  classe();
+  const lire = t => get(`[..._riaLire(${JSON.stringify(t)})]`);
+  assert.deepEqual(lire('{"remarques":[{"eleve":"[Élève 2]","remarque":"A"},{"eleve":"[Élève 1]","remarque":"B } \\" ok"}]}'), [[2, 'A'], [1, 'B } " ok']]);
+  assert.deepEqual(lire('{"remarques":[{"eleve":"[Élève 2]","remarque":"A"},{"eleve":"[Élève 1]","rema'), [[2, 'A']]);
+  assert.deepEqual(lire('### [Élève 3]\n[Élève 3] obtient de bons résultats.\n\n**[Élève 4]** : [Élève 4] doit…'), [[3, '[Élève 3] obtient de bons résultats.'], [4, '[Élève 4] doit…']]);
+});
+
+test('remarques IA : repères tirés au hasard, un par élève', () => {
+  classe();
+  const s = Array.from({ length: 30 }, (_, i) => 'z' + i), c = get(`_riaCodes(${JSON.stringify(s)})`);
+  assert.deepEqual(Object.values(c).sort((a, b) => a - b), s.map((_, i) => i + 1));
+  assert.notDeepEqual(s.map(x => c[x]), s.map((_, i) => i + 1), 'pas l\'ordre alphabétique');
+});
+
+test('remarques IA : requête, flux et messages d\'erreur', () => {
+  classe();
+  const r = get(`_riaRequete('x', { modele: 'claude-opus-5-6', espace: 'wrkspc_1' }, 'sk-ant-cle', false)`);
+  assert.equal(r.url, 'https://api.anthropic.com/v1/messages'); assert.equal(r.headers['x-api-key'], 'sk-ant-cle'); assert.equal(r.headers['anthropic-workspace-id'], 'wrkspc_1');
+  assert.equal(r.body.fallbacks, 'default'); assert.equal(r.body.output_config.effort, 'medium'); assert.ok(!('temperature' in r.body) && !('thinking' in r.body));
+  const h = get(`_riaRequete('x', { modele: 'claude-haiku-5-5' }, 'k', true)`);
+  assert.ok(!('fallbacks' in h.body) && !('anthropic-beta' in h.headers)); assert.equal(h.body.output_config.effort, 'low');
+  const flux = ['data: {"type":"message_start","message":{"model":"claude-opus-5-6","usage":{"input_tokens":100}}}\n\ndata: {"type":"content_block_del', 'ta","delta":{"type":"text_delta","text":"ab"}}\n\n',
+    'data: {"type":"content_block_start","content_block":{"type":"fallback"}}\n\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"cd"}}\n\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":50}}\n\n'];
+  ev(`globalThis.__f = _riaFluxInit(); globalThis.__s = _riaSSE();`);
+  flux.forEach(m => ev(`for (const e of __s.pousse(${JSON.stringify(m)})) __f = _riaFlux(__f, e)`));
+  const f = get('__f'); assert.equal(f.texte, 'cd'); assert.equal(f.stop, 'end_turn'); assert.equal(f.sortie, 50);
+  assert.ok(Math.abs(ev(`_riaCout('claude-opus-5-6', { entree: 1e6, sortie: 1e5 })`) - 6) < 1e-9);
+  assert.match(ev(`_riaErreur(401, null)`), /clé est refusée/); assert.match(ev(`_riaErreur(400, { error: { message: 'credit balance is too low' } })`), /Crédit épuisé/);
+});
+
+test('remarques IA : rien n\'est enregistré sans ✓ ; une seule annulation pour toute la classe', () => {
+  classe();
+  ev(`_setBulletinRemarque('c1','e1','S1','Ancienne remarque.'); _evalFlushUndo();
+      _bilanSidsFor = () => ['e1','e2','e3','e4'];
+      globalThis.__L = { codes: null, table: null, props: {} };
+      _ria = { cid: 'c1', did: __D, per: 'S1', seul: null, lot: __L };
+      _riaLot = () => __L;
+      globalThis.__st = { cle: _riaCleLot('c1', __D, 'S1'), sids: ['e1','e2'], codes: { e1: 2, e2: 1 }, table: { jetons: { '[Élève 2]': 'Élise', '[Élève 1]': 'Jean-Édouard' }, par: {} }, recus: new Set() };
+      _riaRecevoir(__st, '{"remarques":[{"eleve":"[Élève 2]","remarque":"[Élève 2] obtient de bons résultats."},{"eleve":"[Élève 1]","remarque":"[Élève 1] progresse."}]}');`);
+  assert.equal(ev(`_getBulletinRemarque('c1','e1','S1')`), 'Ancienne remarque.');
+  assert.deepEqual(get(`__L.props.e1.h`), ['Ancienne remarque.', 'Élise obtient de bons résultats.'], 'l\'ancienne reste accessible');
+  ev(`globalThis.__n = undoStack.length; globalThis.__conf = null; _riaEnregistrer();`);
+  assert.match(ev('__conf.message'), /1 remplace une remarque déjà enregistrée/);
+  ev('__conf.onOk()');
+  assert.equal(ev(`_getBulletinRemarque('c1','e2','S1')`), 'Jean-Édouard progresse.');
+  assert.equal(ev('undoStack.length - __n'), 1);
+  assert.equal(ev(`_riaAttend('e1')`), false);
+  ev('_ria = null');
+});
+
+test('remarques IA : alertes — longueur, prénom, formulations interdites lues dans les consignes', () => {
+  classe();
+  const i = get(`_riaInterdits(_riaModele())`);
+  assert.ok(i.includes('dans cette matiere') && i.includes('performances') && !i.includes('il doit'), i.join('|'));
+  const a = t => get(`_riaAlertes(${JSON.stringify(t)}, 'e1', _riaInterdits(_riaModele()))`);
+  assert.deepEqual(a('Élise obtient de bons résultats.'), []);
+  assert.deepEqual(a('Ses performances sont bonnes.'), ['prénom absent', '« performances »']);
+  assert.match(a('Élise ' + 'a'.repeat(700))[0], /trop longue/);
+  assert.deepEqual(a('Élise aide [Camarade 9].'), ['repère resté dans le texte']);
+});
+
+test('remarques IA : la clé reste hors des données ; clé d\'administration refusée', () => {
+  classe();
+  ev(`globalThis.__ls = {}; _riaLs = (k, v) => { if (v === undefined) return __ls[k] ?? null; if (v === null) delete __ls[k]; else __ls[k] = v; return true; }; renderRiaReg = function(){};
+      _riaRegCle('sk-ant-admin01-abcdefghijkl')`);
+  assert.equal(ev('_riaCle()'), '');
+  ev(`_riaRegCle('sk-ant-api03-abcdefghijkl')`);
+  assert.equal(ev('_riaCle()'), 'sk-ant-api03-abcdefghijkl'); assert.ok(!ev('JSON.stringify(S)').includes('sk-ant'));
+});
+
+test('remarques IA : passage trimestres → semestres, les infos de T1 et T2 se rejoignent', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'plan de classe.html'), 'utf8');
+  assert.match(src, /Object\.values\(S\.bulletinIA \|\| \{\}\)/);
+  const m = /const mergeVals = \(a, b\) => \{[\s\S]*?\n    \};/.exec(src)[0];
+  const f = new Function(m + '; return mergeVals;')();
+  assert.deepEqual(f({ pos: ['a'], txt: 'x' }, { pos: ['a', 'b'], neg: ['c'], txt: 'y' }), { pos: ['a', 'b'], txt: 'x\ny', neg: ['c'] });
+  assert.deepEqual(f({ F: true }, { E: true }), { F: true, E: true });
+});
+
+test('remarques IA : le modèle de consignes de l\'app est celui de docs/', () => {
+  assert.equal(ev('_riaModele()'), fs.readFileSync(path.join(__dirname, '..', 'docs', 'consignes-remarques-modele.md'), 'utf8').replace(/\r\n/g, '\n'));
+});

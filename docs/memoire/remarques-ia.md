@@ -1,0 +1,41 @@
+# Remarques du bulletin par une IA (Claude) — v2.181.0
+
+> Demande de l'utilisateur (décembre 2026) : comme dans Suivi PP, faire rédiger les remarques du bulletin par Claude, à partir de données anonymes. Toutes les remarques d'une classe d'un coup, puis chacune retravaillée à part. Ergonomie propre à cette app ; de Suivi PP viennent l'anonymisation et l'envoi (code copié, à tenir à jour séparément).
+
+## Le parcours
+1. **Bilan des notes**, réglage « Infos et évolution : Masquées | Affichées » (`planClasse_bilanIA`, masqué par défaut) : colonnes **Évolution** (écart avec la période précédente + case « en parler », absente à la première période) et **Infos** (résumé, clic = fenêtre `mriainfo`). Jamais imprimées (`_printSanitizeClone` retire `.ria-col` et corrige le `colspan` du bandeau par `data-ria-span`). Une classe sans devoir sur la période a la colonne Infos seule.
+2. **`mriainfo`** : mots à cliquer (points positifs, à améliorer, conseils — listes réglables, « + autre mot » ajoute à la liste ET coche), texte libre, évolution ; Entrée = élève suivant.
+3. **`mria`, l'atelier** (bouton 🤖 Remarques… du Bilan, ou « 🤖 Avec Claude… » de la fiche pour un seul élève) : une ligne par élève, à gauche ce que l'app sait, à droite la remarque. « Rédiger les N remarques » pour la classe ; sous chacune, Plus encourageant / Plus sévère / Plus court / Reformuler / Ta consigne…, et ‹ › pour les versions.
+4. **`mriaenv`, la relecture** avant l'envoi d'une classe : texte exact, corrigeable ; noms connus restants (bloquant), mots à majuscule, mots de santé ; case « J'ai relu » obligatoire. Une retouche d'un seul élève part directement si rien n'est à vérifier, sinon elle passe par cette fenêtre.
+5. **Rien n'est écrit dans le bulletin sans le ✓** (`_riaEnregistrer`), une seule entrée d'annulation pour toute la classe. Sans clé d'API : copier le texte, coller la réponse (`mriacol`).
+
+## Données et réglages
+- `S.bulletinIA[classe][discipline][élève][période] = { pos, neg, cons, txt, prog }` — `prog` n'existe que si l'enseignant a cliqué ; sinon c'est le seuil qui décide (`_riaParler`). Écriture par `_riaInfoEcrire` seulement (entrée vide retirée), **après** `pushUndo()` ou `_evalArmUndo()`.
+- `S.evalPrefs.remIA` : **seulement ce qui s'écarte** des défauts de `_riaDef()`, fusionné par `_riaPrefs()`. Synchronisé avec le reste. Consignes vides = modèle `_riaModele()`, dont la copie est `docs/consignes-remarques-modele.md` (un test compare les deux).
+- **Dans ce navigateur seulement**, jamais dans `S` : `planClasse_riaCle` (clé), `planClasse_riaApi` (modèle, espace), `planClasse_riaJournal` (coûts), `planClasse_riaLots` (propositions en attente, 7 jours, effacées à une remise à zéro par `_riaOublier`), `planClasse_riaEnvoi` (données cochées).
+- **Coût affiché au retour de CHAQUE demande** (classe entière ou retouche), avec le total du mois : dans la barre de l'atelier, dans le toast si l'atelier a été fermé entre-temps, et aussi après un arrêt ou une erreur en route (« au moins » : la réponse interrompue n'annonce pas tous ses jetons). Rien si rien n'a été facturé (clé refusée). Calculé par `_riaCout` depuis les jetons annoncés par l'API et `RIA_MODELES` ; avant l'envoi, `_riaEstime`.
+- Fonction coupable dans ⚙ Réglages (`featureFlags.ia`, classe `ff-ia`).
+
+## Règles de calcul
+- Niveau : `_riaNiveau` lit la moyenne **affichée** (`_meanRound`), borne basse incluse, haute exclue.
+- Évolution : `_riaEvo` ; mots selon le sens et la moyenne (10 ou plus / moins de 10). Seuil 2 points pour en parler, 4 pour « nette ».
+- Oublis et travail non fait : dits à partir de 4 dans la période, comptés par `_rwVieEvents`.
+- Dernier bulletin (`_riaFinale`) : les conseils cochés ne partent pas, et la première ligne renvoie à la partie « Dernier bulletin de l'année » des consignes ; sinon « En cours d'année ». **Ces deux titres doivent rester dans les consignes.**
+- Expressions interdites signalées dans les remarques : lues dans les consignes elles-mêmes, parties dont le titre dit « interdites » ou « à éviter », entre « », avant la flèche (`_riaInterdits`).
+
+## Anonymisation — ce qui ne doit pas changer
+- Repères `[Élève n]` tirés au hasard à chaque envoi (`_riaCodes`) : pas l'ordre alphabétique. La table des noms reste sur l'ordinateur ; `_riaRestaure` remet les prénoms et corrige l'élision (« de » / « d' », « que » / « qu' »).
+- `_riaMasque` ne passe que sur les textes **écrits par l'enseignant** (mots, texte libre, remarques, consigne de retouche) : les libellés de l'app ne contiennent pas de nom, et un élève nommé « Moyen » ne doit pas les abîmer. Courriels et téléphones d'abord, puis les noms du plus long au plus court, puis « M. Untel ».
+- Mots courants qui sont aussi des noms (`RIA_COURANTS` : constant, petit…) : masqués seulement avec une majuscule.
+- **Ne partent jamais** : noms, classe précise, aménagements, notes de la fiche, date de naissance. La civilité part (« Accord : féminin »), le niveau de classe aussi.
+- La CSP autorise `https://api.anthropic.com` et rien d'autre de nouveau.
+
+## Envoi
+`_riaRequete` : API Messages en flux, sortie structurée (`RIA_SCHEMA`), effort `medium` pour une classe et `low` pour une retouche, repli automatique (`fallbacks`) sauf Haiku. Ni `temperature` ni `thinking`. `_riaRecevoir` range chaque remarque complète dès qu'elle arrive. Tarifs en dur dans `RIA_MODELES`, relevés à `RIA_TARIFS_DATE` : à revoir quand un modèle change.
+
+⚠️ Le module est placé **avant** `init()` : le Bilan s'affiche pendant `init()` et lit ces fonctions ; ses constantes doivent être posées avant.
+
+Tests : `test/remarques-ia.test.js`. Pour essayer sans clé : remplacer `window.fetch` par un faux serveur dans la console, sur la démo.
+
+<!-- noms-disparus:début -->
+<!-- noms-disparus:fin -->

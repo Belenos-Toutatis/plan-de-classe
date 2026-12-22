@@ -127,6 +127,7 @@ function stateMaximal() {
     },
     conseilClasse:          { [CLS]: { disc1: { [SID]: { S1: { cm_fel: true } }, sTemoin: {} } } },
     bulletinRemarques:      { [CLS]: { disc1: { [SID]: { S1: 'rem eleve' }, sTemoin: {} } } },
+    bulletinIA:             { [CLS]: { disc1: { [SID]: { S1: { pos: ['sérieux'] } }, sTemoin: {} } } },
     bulletinClassRemarques: { [CLS]: { disc1: { S1: 'rem classe' } } },
     bulletinWorkedItems:    { [CLS]: { disc1: { S1: ['item'] } } },
     movedHighlights:        { [CLS]: { r1: { keys: ['0,0'], hidden: false } } },

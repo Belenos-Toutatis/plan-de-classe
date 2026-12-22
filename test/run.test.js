@@ -1337,7 +1337,7 @@ test('Fin d\'année : les données de l\'année partent, les réglages restent',
       _doResetEndOfYear(false);`);
   // — Camp « données de l'année » : tout doit être vide —
   for (const k of ['classes', 'eleves', 'evaluations', 'snapshots', 'attendance', 'seatingSnapshots',
-                   'movedHighlights', 'bulletinRemarques', 'bulletinClassRemarques',
+                   'movedHighlights', 'bulletinRemarques', 'bulletinIA', 'bulletinClassRemarques',
                    'bulletinWorkedItems', 'conseilClasse', 'memoProgress', 'reunions']) {
     assert.equal(ev(`Object.keys(S.${k} || {}).length`), 0, `S.${k} doit être vidé en fin d'année`);
   }
@@ -5002,4 +5002,25 @@ test('Annuler / Rétablir : une seule opération dans les deux sens (piles, horl
     return log;
   })()`);
   assert.deepEqual(r, ['Un', 0, 1, 9, 'Deux', 1, 0, 9, 'Deux', 1, 0], "le compteur d'un autre appareil ne recule ni à l'annulation ni au rétablissement");
+});
+
+test('📤 Exporter un bilan : colonnes cochées, copie et CSV gardés contre les formules (v2.181.0)', () => {
+  ev(`_bilanExportState = { quoi: 'notes', vue: 'table', checked: [false, true, true],
+    data: { head: ['Civilité', 'Élève', 'Remarque'], kinds: ['stu', 'stu', 'syn'],
+      body: [['M.', '=SOMME(A1)', '+ de soin\\tici ; "bien"']], foot: [['', 'μ classe', '']] } };`);
+  assert.deepEqual(ev(`_bilanExportText('\\t')`).split('\n').slice(-2), [`'=SOMME(A1)\t'+ de soin ici ; "bien"`, 'μ classe\t']);
+  assert.ok(ev(`_bilanExportText(';')`).includes(`'=SOMME(A1);"'+ de soin\tici ; ""bien"""`));
+  // Une ligne d'export a toujours autant de cases que de titres, dans les deux contenus.
+  setState({
+    classes: { c1: { id: 'c1', nom: '6A', eleves: ['s1', 's2'], rooms: {} } }, cur: 'c1',
+    eleves: { s1: { id: 's1', nom: 'Zola', prenom: 'Zoé', classe_id: 'c1' }, s2: { id: 's2', nom: 'Aron', prenom: 'Ali', classe_id: 'c1' } },
+  });
+  ev(`_bilanCompState = { cls: S.classes.c1, periode: '', comps: [{ id: 'k1', code: 'K1' }], sids: ['s1', 's2'], compMeans: [{ mean: 2.5 }] };`);
+  const t = ev(`_bilanCompData()`), e = ev(`_bilanCompEntData()`);
+  for (const d of [t, e]) assert.ok([d.kinds, ...d.body, ...d.foot].every(r => r.length === d.head.length));
+  assert.equal(t.body[0][0], 'ZOLA Zoé', 'tableau affiché : ordre affiché');
+  assert.equal(e.body.map(r => r.join('|')).join(' / '), 'ARON Ali|— / ZOLA Zoé|—', 'ENT : ordre alphabétique, — = non évalué');
+  assert.equal(t.foot[0][1], '2,5');
+  ev(`_bilanCompState.cls = { id: 'autre' };`);
+  assert.equal(ev(`_bilanCompData()`), null, 'jamais le tableau d\'une autre classe');
 });

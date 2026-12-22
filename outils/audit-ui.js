@@ -259,6 +259,13 @@ window.__dynRun = async function (only) {
       if (r0) o.attendance[cls.id].audit_x = { ...r0, id: 'audit_x', date: '2000-01-03', slotId: null };
       o.bulletinClassRemarques = { [cls.id]: { audit: 'Remarque de l’audit' } }; _mergeOpen(o, 'audit'); }],
   ];
+  // 🤖 Remarques par IA (v2.181.0) : l'atelier avec une proposition, une remarque trop longue et une
+  // expression interdite ; la relecture avec un nom, un mot suspect et un mot de santé ; les réglages.
+  const riaProp = () => { const l = _riaSids(); [`${S.eleves[l[0]].prenom} obtient de bons résultats.`, 'Ses performances sont bonnes. '.repeat(30)].forEach((t, i) => l[i] && _riaVersion(l[i], t)); renderRia(); };
+  calls.push(['ria', () => { openRia(); riaProp(); }], ['riaErr', () => { openRia(); _ria.err = 'La clé est refusée.'; _riaBarre(); }], ['riaSeul', () => openRia(sid)],
+    ['riaEnv', () => { openRia(); _riaMonter(_riaSids().slice(0, 4), null); _riaEnvoi.texte += `\nPrécisions : parle avec Zébulon, suivi PAP, aide ${S.eleves[sid].prenom}`; _riaRelire(); document.querySelectorAll('#mriaenv details').forEach(d => { d.open = true; }); }],
+    ['riaCol', () => { openRia(); _riaCollerUI(); }], ['riaInfo', () => { openRiaInfo(sid); const b = document.querySelectorAll('#mriainfo .ria-w'); b.forEach((x, i) => { if (i % 4 === 0) { x.classList.add('on'); } }); }]);
+  for (const k of ['mots', 'niveaux', 'evo', 'consignes', 'claude']) calls.push(['riaReg-' + k, () => openRiaReg(k)]);
   const rec = Object.values(S.attendance?.[cls.id] || {})[0];
   if (rec) calls.push(['attPlan', () => viewAttRecordOnPlan(rec.id, cls.id)], ['attPlanEdit', () => editAttRecordOnPlan(rec.id, cls.id)]);
   const ctx = { preventDefault() {}, stopPropagation() {}, clientX: 300, clientY: 300 };
@@ -277,7 +284,8 @@ window.__dynRun = async function (only) {
       ['planB', inTab(() => _evalPlanOverlayOpen())], ['passSaisie', inTab(() => _evalOpenPassationSaisie(e.passations[0].id))]);
     if (t === 'C') calls.push(['mbn', async () => { _evalOpenRendu(id, 'ent'); await sleep(150); _mbnOpen(); }]);
   }
-  calls.push(['cross', () => _bilanOpenCrossTab()], ['bilanExport', () => { switchTab('bilan'); _bilanOpenExport('copy'); }],
+  calls.push(['cross', () => _bilanOpenCrossTab()], ['bilanExport', () => { switchTab('bilan'); _bilanOpenExport('notes', 'table'); }], ['bilanExportEnt', () => { switchTab('bilan'); _bilanOpenExport('notes', 'ent'); }],
+    ['compExport', () => { switchTab('comp'); _bilanOpenExport('comp', 'table'); }], ['compExportEnt', () => { switchTab('comp'); _bilanOpenExport('comp', 'ent'); }],
     ['meanGran', () => { switchTab('bilan'); _bilanOpenMeanGran(); }], ['mbnBul', () => { switchTab('bilan'); const sel = document.getElementById('bilan-period-filter'); if (sel && !sel.value) { sel.value = [...sel.options].find(o => o.value)?.value || ''; sel.dispatchEvent(new Event('change')); } _mbnBulOpen(); }]);   // « MBN · Bulletin » refuse la période « Toutes » (voulu) : en choisir une
   const results = []; const unlabeled = []; const light = []; const e0 = (window.__planClasseErrors || []).length;
   for (const [name, fn] of calls) {
@@ -364,6 +372,12 @@ window.__subRun = async function () {
     if (rot0) room.rotation = rot0; else delete room.rotation; if (vac0) S.vacances = vac0; else delete S.vacances;
     salle.collectPatterns = salle.collectPatterns.filter(p => p.id !== '__auditRot'); renderTeacherGrid();
   } catch (e) { out.rotErr = e.message; }
+  // 🤖 Colonnes Évolution et Infos du Bilan des notes (masquées par défaut) — réglage remis après.
+  try {
+    const av = localStorage.getItem('planClasse_bilanIA'); localStorage.setItem('planClasse_bilanIA', '1'); switchTab('bilan');
+    for (const p of ['S2', '']) { const sel = document.getElementById('bilan-period-filter'); sel.value = p; sel.dispatchEvent(new Event('change')); await sleep(200); A('bilan-infos-' + (p || 'toutes')); }
+    if (av === null) localStorage.removeItem('planClasse_bilanIA'); else localStorage.setItem('planClasse_bilanIA', av);
+  } catch (e) { out.riaErr = e.message; }
   switchTab('comp'); for (const v of ['domain', 'code']) { _compBilanSetDisplayMode(v); await sleep(150); A('comp-' + v); }
   switchTab('bilan');
   for (const p of ['S1', 'S2', '']) { const sel = document.getElementById('bilan-period-filter'); if (sel && [...sel.options].some(o => o.value === p)) { sel.value = p; sel.dispatchEvent(new Event('change')); await sleep(200); A('bilan-' + (p || 'toutes')); } }
