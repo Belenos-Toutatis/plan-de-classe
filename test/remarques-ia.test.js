@@ -153,6 +153,25 @@ test('remarques IA : requête, flux et messages d\'erreur', () => {
   assert.match(ev(`_riaErreur(401, null)`), /clé est refusée/); assert.match(ev(`_riaErreur(400, { error: { message: 'credit balance is too low' } })`), /Crédit épuisé/);
 });
 
+test('remarques IA : consignes gardées par l\'API — à part, identiques, et comptées au bon prix', () => {
+  classe();
+  const envoi = (sids, codes, dem) => { const t = ev(`_riaTexte(S.classes.c1, 'S2', null, ${JSON.stringify(sids)}, ${JSON.stringify(codes)}, _riaTable(), ${JSON.stringify(dem || null)}).texte`);
+    return get(`_riaRequete(_riaContenu(${JSON.stringify(t)}, ${!!dem}, true), { modele: 'claude-opus-5-6' }, 'k', ${!!dem}, _riaConsignes().trim(), ${sids.length === 1})`).body; };
+  const dem = { actuelle: 'A', quoi: 'B' }, un = envoi(['e1'], { e1: 1 }, dem), autre = envoi(['e2'], { e2: 1 }), cl = envoi(['_classe'], { _classe: 0 }, dem), tous = envoi(['e1', 'e2'], { e1: 1, e2: 2 });
+  assert.equal(un.system[0].text, ev('_riaConsignes().trim()')); assert.deepEqual(un.system[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(autre.system, un.system, 'un autre élève, une première rédaction : même bloc'); assert.deepEqual(cl.system, un.system, 'la classe aussi');
+  assert.ok(!tous.system[0].cache_control, 'toute la classe : un seul envoi, rien à garder');
+  const c = JSON.parse(un.messages[0].content); assert.ok(!('consignes' in c)); assert.match(c.forme, /Réécris la « Remarque actuelle »/);
+  assert.ok(!un.messages[0].content.includes(ev('_riaConsignes().trim().slice(0, 60)')), 'pas envoyées deux fois');
+  for (const mot of ['Élise', 'MARTIN', '[Élève 1]\n']) assert.ok(!un.system[0].text.includes(mot), 'aucune donnée d\'élève gardée : ' + mot);
+  const cout = (m, u) => ev(`_riaCout('${m}', ${JSON.stringify(u)})`), pres = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' / ' + b);
+  pres(cout('claude-opus-5-6', { cacheW: 1e6 }), 5); pres(cout('claude-opus-5-6', { cacheR: 1e6 }), 0.2); pres(cout('claude-sonnet-5-6', { cacheR: 1e6 }), 0.1); pres(cout('claude-haiku-5-5', { cacheR: 1e6 }), 0.01);
+  // Estimation : moins chère tant que les consignes sont gardées, pas après 5 minutes ni pour un autre modèle.
+  const est = () => ev(`_riaEstime('x'.repeat(12000), 'claude-opus-5-6', 1)`), froid = est();
+  ev(`_riaGardees = { cle: _riaCleGardees('claude-opus-5-6'), ts: Date.now() }`); assert.ok(est() < froid);
+  ev(`_riaGardees.ts -= 6 * 6e4`); assert.equal(est(), froid); ev(`_riaGardees = { cle: _riaCleGardees('claude-haiku-5-5'), ts: Date.now() }`); assert.equal(est(), froid); ev('_riaGardees = null');
+});
+
 test('remarques IA : rien n\'est enregistré sans ✓ ; une seule annulation pour toute la classe', () => {
   classe();
   ev(`_setBulletinRemarque('c1','e1','S1','Ancienne remarque.'); _evalFlushUndo();

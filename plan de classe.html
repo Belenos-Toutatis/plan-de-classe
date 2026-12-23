@@ -10441,11 +10441,11 @@ var _bilanHiddenCols = new Set();
 // Numéro de version affiché à l'utilisateur (semver). À incrémenter à chaque
 // release : PATCH (x.y.Z) pour un correctif, MINOR (x.Y.0) pour une fonctionnalité,
 // MAJOR (X.0.0) pour un changement de fond / rupture.
-const APP_VERSION    = '2.183.0';
+const APP_VERSION    = '2.184.0';
 // Date de build (ISO) — sert UNIQUEMENT à la détection de mise à jour (comparée à la
 // date du dernier commit GitHub). La mettre ≥ à l'instant du push pour que l'app se
 // considère « à jour » une fois en ligne. À bumper à chaque push, comme avant.
-const APP_BUILD_DATE = '2026-12-22T10:10:12Z';
+const APP_BUILD_DATE = '2026-12-23T08:36:46Z';
 // ─── Numéro de FORMAT des données (v2.179.0) ────────────────────────────────
 // Voyage DANS le JSON (S.dataFormat), avec la version la plus récente de l'app qui a
 // écrit ces données (S.appVersion). Deux usages :
@@ -46498,9 +46498,9 @@ const RIA_LIENS = {
 // Dollars par million de jetons (envoyés / rendus). `secours` : le modèle accepte `fallbacks`.
 const RIA_TARIFS_DATE = '2026-12-10';
 const RIA_MODELES = [
-  { id: 'claude-opus-5-6', nom: 'Claude Opus 5.6', entree: 4, sortie: 20, secours: true, note: 'recommandé' },
-  { id: 'claude-sonnet-5-6', nom: 'Claude Sonnet 5.6', entree: 2, sortie: 10, secours: true, note: 'deux fois moins cher' },
-  { id: 'claude-haiku-5-5', nom: 'Claude Haiku 5.5', entree: 0.1, sortie: 0.5, secours: false, note: 'le moins cher, moins nuancé' },
+  { id: 'claude-opus-5-6', nom: 'Claude Opus 5.6', entree: 4, sortie: 20, relu: 0.05, secours: true, note: 'recommandé' },
+  { id: 'claude-sonnet-5-6', nom: 'Claude Sonnet 5.6', entree: 2, sortie: 10, relu: 0.05, secours: true, note: 'deux fois moins cher' },
+  { id: 'claude-haiku-5-5', nom: 'Claude Haiku 5.5', entree: 0.1, sortie: 0.5, relu: 0.1, secours: false, note: 'le moins cher, moins nuancé' },
 ];
 // La classe entière, traitée partout comme une ligne de plus (repère à part, numéro 0) : sa remarque
 // générale suit le même chemin que celles des élèves (versions, retouches, relecture, ✓).
@@ -46856,13 +46856,16 @@ ${tendances ? `- Pour la classe, pars de l'ensemble des remarques des élèves (
 ` : ''}${retouche ? '- Réécris la « Remarque actuelle » en suivant la « Modification demandée » ; garde ce qu\'elle ne demande pas de changer.\n' : ''}- Réponds uniquement par un objet JSON de la forme de « reponse_attendue » : une entrée par ${eleves ? 'élève' : 'repère'}${eleves && classe ? ' et une pour la classe' : ''}, son repère exact dans « eleve », la remarque en texte simple, d'un seul tenant, dans « remarque ».`;
 }
 // Les consignes complètes pour ce texte : une seule source pour l'envoi et pour ce que montre la relecture.
-function _riaConsignesPour(texte, retouche) {
+function _riaConsignesPour(texte, retouche) { return _riaConsignes().trim() + '\n\n' + _riaTechniquePour(texte, retouche); }
+function _riaTechniquePour(texte, retouche) {
   const e = _riaSections(texte).eleves, cl = e.some(x => x.eleve === RIA_JETON_CLASSE);
-  return _riaConsignes().trim() + '\n\n' + _riaTechnique(retouche, !cl || e.length > 1, cl, cl && (e.length > 1 || e.some(x => x.donnees.includes(RIA_REMARQUES))));
+  return _riaTechnique(retouche, !cl || e.length > 1, cl, cl && (e.length > 1 || e.some(x => x.donnees.includes(RIA_REMARQUES))));
 }
-function _riaContenu(texte, retouche) {
+// Tout en un seul texte, pour « Copier pour un assistant ». `aPart` : sans les consignes de l'utilisateur, envoyées
+// à part par l'app (`_riaRequete`) — il ne reste que les règles ajoutées, qui changent selon la demande.
+function _riaContenu(texte, retouche, aPart) {
   const s = _riaSections(texte);
-  return JSON.stringify({ consignes: _riaConsignesPour(texte, retouche), commun: s.commun, eleves: s.eleves,
+  return JSON.stringify({ ...(aPart ? { forme: _riaTechniquePour(texte, retouche) } : { consignes: _riaConsignesPour(texte, retouche) }), commun: s.commun, eleves: s.eleves,
     reponse_attendue: { remarques: s.eleves.slice(0, 2).map(e => ({ eleve: e.eleve, remarque: '…' })) } }, null, 2);
 }
 
@@ -46940,22 +46943,33 @@ function _riaApi() {
   o = _isPlainObj(o) ? o : {};
   return { modele: (_riaModeleIA(o.modele) || RIA_MODELES[0]).id, espace: /^wrkspc_[A-Za-z0-9]+$/.test(o.espace || '') ? o.espace : '' };
 }
-function _riaRequete(contenu, reg, cle, retouche) {
+// `consignes` : celles de l'utilisateur, en tête (`system`) et TOUJOURS identiques d'un envoi à l'autre. `garder` :
+// l'API les garde 5 minutes (renouvelées à chaque usage) et les relit à prix réduit. ⚠️ Rien de variable ne doit
+// entrer dans ce bloc : un seul caractère changé, et tout est refacturé.
+function _riaRequete(contenu, reg, cle, retouche, consignes, garder) {
   const m = _riaModeleIA(reg && reg.modele) || RIA_MODELES[0];
   const headers = { 'content-type': 'application/json', 'x-api-key': cle, 'anthropic-version': RIA_API_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
   if (m.secours) headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
   if (reg && reg.espace) headers['anthropic-workspace-id'] = reg.espace;
   const body = { model: m.id, max_tokens: retouche ? 8000 : 32000, stream: true, output_config: { effort: retouche ? 'low' : 'medium', format: { type: 'json_schema', schema: RIA_SCHEMA } },
     messages: [{ role: 'user', content: String(contenu) }] };
+  if (consignes) body.system = [Object.assign({ type: 'text', text: String(consignes) }, garder ? { cache_control: { type: 'ephemeral' } } : {})];
   if (m.secours) body.fallbacks = 'default';
   return { url: RIA_API_URL, headers, body };
 }
 function _riaCout(modele, u) {
   const m = _riaModeleIA(modele) || RIA_MODELES[0];
-  return ((+u.entree || 0) + 1.25 * (+u.cacheW || 0) + 0.1 * (+u.cacheR || 0)) * m.entree / 1e6 + (+u.sortie || 0) * m.sortie / 1e6;
+  return ((+u.entree || 0) + 1.25 * (+u.cacheW || 0) + m.relu * (+u.cacheR || 0)) * m.entree / 1e6 + (+u.sortie || 0) * m.sortie / 1e6;
 }
 // Avant l'envoi : ~3,2 caractères par jeton, réflexion comprise dans la réponse. Une estimation, annoncée comme telle.
-function _riaEstime(contenu, modele, n) { return _riaCout(modele, { entree: Math.ceil(String(contenu).length / 3.2), sortie: 1000 + 300 * Math.max(1, n || 1) }); }
+// Les consignes gardées par l'API : pour quel modèle et quel texte, et quand elles ont servi (l'estimation en dépend).
+let _riaGardees = null;
+const _riaCleGardees = modele => modele + '|' + _riaConsignes().trim();
+function _riaEstime(contenu, modele, n) {
+  const total = Math.ceil(String(contenu).length / 3.2), cons = n === 1 ? Math.min(total, Math.ceil(_riaConsignes().trim().length / 3.2)) : 0;
+  const la = _riaGardees && _riaGardees.cle === _riaCleGardees(modele) && Date.now() - _riaGardees.ts < 5 * 6e4;
+  return _riaCout(modele, { entree: total - cons, [la ? 'cacheR' : 'cacheW']: cons, sortie: 1000 + 300 * Math.max(1, n || 1) });
+}
 function _riaDollars(x) { return !(x > 0) ? '0 $' : x < 0.01 ? 'moins de 0,01 $' : `${x.toFixed(2).replace('.', ',')} $`; }
 // Le flux SSE : `pousse(morceau)` → les événements COMPLETS reçus.
 function _riaSSE() {
@@ -47004,7 +47018,7 @@ function _riaJournalMois(j, quand) {
 }
 // L'envoi. `st` = { contenu, retouche, ctrl } ; `progres(etat)` à chaque morceau. Ne lève jamais.
 async function _riaAppel(st, cle, progres) {
-  const reg = _riaApi(), req = _riaRequete(st.contenu, reg, cle, st.retouche), ctrl = st.ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const reg = _riaApi(), req = _riaRequete(st.contenu, reg, cle, st.retouche, st.consignes, st.sids.length === 1), ctrl = st.ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   let e = _riaFluxInit();
   const fin = x => Object.assign(e, { demande: reg.modele, arrete: false }, x), coupe = err => err && err.name === 'AbortError';
   let rep;
@@ -47329,7 +47343,7 @@ function _riaArreter() { _riaEnvoi?.ctrl?.abort(); }
 async function _riaPartir() {
   const st = _riaEnvoi, cle = _riaCle();
   if (!st || st.encours || !cle) return;
-  st.contenu = _riaContenu(st.texte, st.retouche); st.encours = true; st.t0 = Date.now();
+  st.contenu = _riaContenu(st.texte, st.retouche, true); st.consignes = _riaConsignes().trim(); st.encours = true; st.t0 = Date.now();
   if (_ria) { _ria.err = _ria.dit = ''; st.sids.forEach(_riaLigne); _riaBarre(); }
   clearInterval(_riaEnvoiT); _riaEnvoiT = setInterval(_riaProgres, 1000);
   let vu = 0;
@@ -47338,9 +47352,10 @@ async function _riaPartir() {
   if (e.stop !== 'refusal') _riaRecevoir(st, e.texte);
   st.encours = false;
   let prix = '';
+  if (e.cacheW || e.cacheR) _riaGardees = { cle: e.demande + '|' + st.consignes, ts: st.t0 };
   if (e.entree || e.sortie) {
     const modele = _riaModeleIA(e.modele) ? e.modele : e.demande, cout = _riaCout(modele, e);
-    _riaLs(RIA_LS.journal, JSON.stringify([..._riaJournal(), { ts: Date.now(), n: st.sids.length, retouche: st.retouche, modele, entree: e.entree, sortie: e.sortie, cout }].slice(-300)));
+    _riaLs(RIA_LS.journal, JSON.stringify([..._riaJournal(), { ts: Date.now(), n: st.sids.length, retouche: st.retouche, modele, entree: e.entree, sortie: e.sortie, cacheW: e.cacheW, cacheR: e.cacheR, cout }].slice(-300)));
     // Arrêtée ou coupée en route, la réponse n'annonce pas tous ses jetons : un minimum.
     prix = ` Coût : ${e.arrete || e.erreur ? 'au moins ' : ''}${_riaDollars(cout)} (ce mois-ci : ${_riaDollars(_riaJournalMois(_riaJournal()).cout)}).`;
   }
