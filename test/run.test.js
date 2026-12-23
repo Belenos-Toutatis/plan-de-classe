@@ -3961,6 +3961,7 @@ test('sync auto : un dossier qui ne répond plus ne bloque pas les écritures su
     const out = {};
     const _fw = _fsaWithin; _fsaWithin = (p, ms) => _fw(p, 10);
     const _al = appAlert; let alerts = 0; appAlert = () => { alerts++; };
+    _showAutoSyncStatus = m => { out.statut = m; };
     const _en = autoSyncEnabled; autoSyncEnabled = true;
     try {
       _dirStalledNoticed = false;
@@ -3976,7 +3977,7 @@ test('sync auto : un dossier qui ne répond plus ne bloque pas les écritures su
     }
     return JSON.stringify(out);
   })()`);
-  assert.deepEqual(JSON.parse(r), { freed: true, dir: null, alerts: 1, asked: 1 });
+  assert.deepEqual(JSON.parse(r), { freed: true, dir: null, alerts: 1, asked: 1, statut: '⏸ sync suspendue' }, 'un accès refusé se dit, il ne se tait pas');
 });
 
 // Aucun dossier mémorisé ne doit être interrogé sans délai : un « await x.queryPermission( » nu
@@ -4145,12 +4146,14 @@ test('audit 2026-11-22 : type B — un 0 tapé (vu, non évalué) ne devient pas
   assert.deepEqual(get('S.evaluations.e1.passations[0].niveaux.s1'), { k1: 0, k2: 'A' });
 });
 
-test('audit 2026-11-22 : classeur des notes — copie annulée au minimum aussi en type B', () => {
+test('classeur des notes : aucun calcul de niveau à lui, il lit le bilan (types A à D, copie annulée comprise)', () => {
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'plan de classe.html'), 'utf8');
-  const reads = src.match(/lvl = _computeStudentCompetenceLevel\(ev, stu\.id, [\w.]+\);[^\n]*/g) || [];
-  assert.equal(reads.length, 2, 'les deux feuilles (Synthèse, Compétences) lisent le niveau du type B');
-  for (const l of reads) assert.match(l, /if \(lvl > 0 && _evalCompsVoided\(ev, stu\.id\)\) lvl = _voidedCompLevel\(\);/);
+  const x = src.slice(src.indexOf('const _NotesExport = (function'));
+  const mod = x.slice(0, x.indexOf('\n})();'));
+  assert.ok(mod.length > 5000 && mod.includes('_aggregateStudentCompetence('), 'le module d\'export n\'a pas été trouvé');
+  assert.ok(!/_computeStudentCompetenceLevel\(|_evalCompetenceLevel\(/.test(mod), 'le classeur recalcule un niveau au lieu de lire celui du bilan');
+  assert.ok(/_computeStudentMeanForPeriod\(/.test(mod));
 });
 
 test('audit 2026-11-22 : fusion — deux appels hors créneau du même jour sont distincts', () => {
@@ -4990,7 +4993,7 @@ test('Note sur 20 : une seule règle, que la note soit calculée sur place ou d�
 test('Annuler / Rétablir : une seule opération dans les deux sens (piles, horloge qui ne recule pas)', () => {
   setState({ eleves: { e1: { id: 'e1', nom: 'Un', prenom: 'u' } }, classes: {}, salles: {}, clock: { autre: 7 } });
   // Dernier test du fichier : l'habillage d'écran peut être neutralisé sans gêner personne.
-  ev(`closeCtxMenu=function(){}; _applyFeatureFlags=function(){}; updateUndoRedoUI=function(){};
+  ev(`closeCtxMenu=function(){}; _applyFeatureFlags=function(){}; updateUndoRedoUI=function(){}; renderUserLinks=function(){};
       _refreshOpenEvalModals=function(){}; _refreshOpenConsultModals=function(){};`);
   const r = get(`(() => {
     undoStack.length = 0; redoStack.length = 0;
@@ -5015,12 +5018,16 @@ test('📤 Exporter un bilan : colonnes cochées, copie et CSV gardés contre le
     classes: { c1: { id: 'c1', nom: '6A', eleves: ['s1', 's2'], rooms: {} } }, cur: 'c1',
     eleves: { s1: { id: 's1', nom: 'Zola', prenom: 'Zoé', classe_id: 'c1' }, s2: { id: 's2', nom: 'Aron', prenom: 'Ali', classe_id: 'c1' } },
   });
-  ev(`_bilanCompState = { cls: S.classes.c1, periode: '', comps: [{ id: 'k1', code: 'K1' }], sids: ['s1', 's2'], compMeans: [{ mean: 2.5 }] };`);
+  ev(`_bilanCompState = { cls: S.classes.c1, periode: '', comps: [{ id: 'k1', code: 'K1' }], cols: [{ code: 'K1', compIds: ['k1'] }], sids: ['s1', 's2'] };
+    _agg = _aggregateStudentCompetence; _aggregateStudentCompetence = (c, sid) => ({ levelMean: sid === 's1' ? 3 : 2 });`);
   const t = ev(`_bilanCompData()`), e = ev(`_bilanCompEntData()`);
   for (const d of [t, e]) assert.ok([d.kinds, ...d.body, ...d.foot].every(r => r.length === d.head.length));
   assert.equal(t.body[0][0], 'ZOLA Zoé', 'tableau affiché : ordre affiché');
-  assert.equal(e.body.map(r => r.join('|')).join(' / '), 'ARON Ali|— / ZOLA Zoé|—', 'ENT : ordre alphabétique, — = non évalué');
-  assert.equal(t.foot[0][1], '2,5');
+  assert.equal(e.body.map(r => r.join('|')).join(' / '), 'ARON Ali|2 / ZOLA Zoé|3', 'ENT : ordre alphabétique');
+  assert.equal(t.foot[0][1], '2,5', 'μ classe = moyenne des élèves affichés');
+  ev(`_aggregateStudentCompetence = () => ({ levelMean: null })`);
+  assert.equal(ev(`_bilanCompEntData()`).body[0][1], '—', '— = non évalué');
+  ev(`_aggregateStudentCompetence = _agg`);
   ev(`_bilanCompState.cls = { id: 'autre' };`);
   assert.equal(ev(`_bilanCompData()`), null, 'jamais le tableau d\'une autre classe');
 });

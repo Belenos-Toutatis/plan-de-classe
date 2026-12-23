@@ -378,6 +378,11 @@ Occupation mesurée (4/page) : `6` souligné 98 % de hauteur, `8` nu 100 %, `66`
 
 **Toast d'impression** rappelle de désactiver les marges du navigateur (« Marges : Aucune ») — les marges UI par défaut peuvent contrer le `margin:0` CSS.
 
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- `_poolsRefresh()` redessine tout ce qui dépend des classes mobiles ; `_poolAssignments` compte les tablettes attribuées. Réduire « Nb tablettes » sous un numéro attribué demande confirmation et retire ces attributions (elles restaient, mais ces élèves disparaissaient de la fiche de prêt).
+- La fenêtre des propositions dit « Combinaison i/n ».
+- QCMcam, ☰ Liste : l'identifiant de classe est gardé brut et échappé à l'affichage seulement ; échappé deux fois, « Salle d'arts » partait dans le presse-papiers en `d&#39;arts`, différent de l'export complet.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

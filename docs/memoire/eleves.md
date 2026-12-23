@@ -90,7 +90,7 @@ snap = {
 - **Pastille « Sans les ULIS / UPE2A hors inclusion »** (`_ovF.incl`, **active par défaut**, v2.117.0, demande de l'utilisateur) : pré-marqués absents à chaque appel, ces élèves occupaient le haut du classement des absences sans raison.
 - **Bouton « 📊 Vue d'ensemble » dans la barre de l'onglet Élèves** (groupe « Suivi », v2.117.0), sorti du menu ⋯ Plus. Valeurs au-delà du seuil en `--danger-fg`. **Clic sur une ligne = fiche** (hors boutons). En-tête collant.
 - Mode confidentiel : seuils indisponibles, tri classe puis nom (comme avant). Export CSV et impression lisent `_overviewRows()` (sous-titre = période).
-- **Perf (v2.146.0)** : absences / retards comptés par **`_attTallyForClass(classId, range)`**, un passage par classe (avant : `getStudentAttendanceStats` élève par élève, chaque appel reparcourant tous les appels — 200 ms à 522 élèves) ; `renderOverview` passe les lignes du bandeau au tableau (`_overviewRows({ base })`) au lieu de tout recompter.
+- **Perf (v2.146.0)** : absences / retards comptés par **`_attTally(range, classIds)`**, un seul passage sur tous les appels (v2.185.0 ; `classIds` absent = toutes les classes) (avant : `getStudentAttendanceStats` élève par élève, chaque appel reparcourant tous les appels — 200 ms à 522 élèves) ; `renderOverview` passe les lignes du bandeau au tableau (`_overviewRows({ base })`) au lieu de tout recompter.
 - Audit : 0 écart en clair et en sombre ; 363 px à 375.
 
 
@@ -364,6 +364,15 @@ Texte libre attaché à l'élève (santé, famille, points d'attention…). **Re
 - **Départ à vide** (v2.177.2) : proposé par l'écran d'accueil (« ⬆ Importer mes élèves » → « 🪪 Les fiches élèves de MBN »). Sans salle, la classe créée reçoit une nouvelle salle 4×10 ; **plusieurs PDF d'un même import partagent cette seule nouvelle salle** (`newSalle` dans `_fmbnSave`, une salle par classe avant). La première classe servie devient la classe courante. Sans dossier de sauvegarde, les photos attendent (bouton de la fenêtre pour le choisir). Test : deux PDF → deux classes, une salle.
 - `stu.admin` vit dans l'élève : purgé avec lui, sérialisé avec lui ; `postLoadHook` retire une valeur qui n'est pas un objet. Démo : deux élèves par classe ont une fiche inventée.
 - Tests : `test/fiches.test.js` — fixture `test/fixtures/fiches/fake-fiches-mbn.pdf` (fabriquée par `fabriquer.py`, noms inventés : groupes sur deux lignes, adresse sur trois, élève sans photo, page de suite) et une page reconstituée aux **positions exactes du rapport réel** ; découpe des noms, enregistrement (mise à jour, création, classe créée, Ctrl+Z), échappement, mode confidentiel. Audit : `fmbnEmpty`, `fmbn`, `ficheAdmin` à 0 dans les deux thèmes, 363 px à 375. **Non vérifié** : le vrai PDF de MBN (à faire par l'utilisateur).
+
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Une action groupée n'agit que sur les élèves visibles** : le glisser et « ⇄ Inverser » prenaient aussi les lignes masquées par un filtre (`tr.bf-hide`), donc supprimables sans les voir ; la sélection est aussi revue à chaque changement de filtre.
+- **Changement de classe** (`_moveStudentToClass`) : remarques du bulletin, informations et mentions de conseil suivent l'élève.
+- **Ordre de la liste** : `_eleveCmp(stat, pos)`, le même à l'écran et sur la liste imprimée (qui ignorait le tri par absences, retards ou position).
+- **Modifier l'élève** (`saveEdit`) vérifie tout avant de toucher aux données ; ajouter depuis une classe recomposée demande la classe réelle (`#ns-cls`).
+- **Photos** : supprimer puis Ctrl+Z rend la photo (elle vit hors de `S`, dans IndexedDB).
+- **Import** : fichiers UTF-16 lus ; un classeur (.xlsx, .ods, .xls) est refusé avec un message qui dit quoi faire ; « 6ème A » reconnue comme « 6e A » par `_impResolveClass(v, withVirtual)`.
+- `deleteClass` annonce ce qui part avec la classe.
 
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code

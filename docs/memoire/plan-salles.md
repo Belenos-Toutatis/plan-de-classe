@@ -488,6 +488,14 @@ Défaut corrigé par la fusion (les quatre structures en gras manquaient aux DEU
 
 Même passe : `_seatRunsByRow(rangées, colonnes, placesVides)` (suites de tables voisines par rangée, trois copies avant) derrière `getPlacementOrder`, et `_autoGroupMap` derrière `getEffectiveGroupes` et `autoGroupConfig` ; `_undoRedoStep(from, to, …)` derrière `undoLast` / `redoLast`.
 
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Une place = un occupant** : jamais un élève sous une AESH. Trois chemins le permettaient : « ✓ Appliquer la solution » des contraintes (`_tryFixOneViolation`), le placement en lot (`_placeBatchCascade`), le numéro de place tapé dans l'onglet Élèves (`validateEleveSeat`). L'élève n'était alors nulle part à l'écran, avec « 30/30 placés ». `_auditState` (point 6) répare les données qui en portent. **Tout code qui cherche une place libre teste `aeshAtKey`**, pas seulement `seating`.
+- Retirer une table (`_toggleNTRaw`) libère aussi l'AESH qui y était. Restaurer un instantané laisse non placés les élèves dont la table n'existe plus, et le dit.
+- « Retirer de sa place » n'empile plus qu'une annulation (`ctxRemove`).
+- Le résumé des horaires de Config Salle suit chaque modification (`_cfgSchedResumeRender()`) ; deux créneaux n'ont jamais le même nom.
+- Recherche des non placés sans tenir compte des accents ; elle ne vide plus la sélection multiple.
+- Fenêtre de projection : les absents se voient pendant l'appel (`_projAppel`), comme en Vue Élève.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

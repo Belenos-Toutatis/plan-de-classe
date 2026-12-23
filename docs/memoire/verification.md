@@ -180,6 +180,13 @@ Le correctif du redimensionnement (ordres de ramassage qui suivent la salle) ava
 
 Pour isoler un correctif d'un changement de numéro de version, comparer l'empreinte au **dernier commit prouvé** (`git show HEAD:"plan de classe.html" > /tmp/head.html`, puis `--html`) plutôt qu'à la vieille référence : les trois correctifs du 2026-12-11 touchent 63 états (tableurs B et C, 📊 Résultats du devoir de type C), les mêmes dans les deux thèmes, données finales identiques.
 
+## Audit du 2026-12-23 : l'application actionnée par un pilote (v2.185.0)
+Demande : trouver ce qui casse dans une fonction **jamais encore utilisée**. Les audits précédents lisaient le code ou mesuraient l'affichage ; celui-ci a surtout **fait les gestes** (vrais clics, vraies touches, vrai F5) dans un Chrome sans fenêtre, sur la démo, domaine par domaine, un sous-agent chacun.
+- **Règle suivie : aucun défaut n'est corrigé sans avoir été reproduit**, et chaque reproduction est rejouée sur la version corrigée. Plusieurs signalements étaient des erreurs du script de reproduction, pas de l'application.
+- **Ce qui a le mieux payé** : (1) enchaîner deux fonctions qui s'ignorent (importer pendant que la synchronisation tourne ; Ctrl+Z avec une fenêtre ouverte ; deux onglets) ; (2) comparer deux écrans qui disent la même chose (bilan et classeur, fiche et vue d'ensemble) ; (3) les formes de saisie ordinaires qu'un test écrit par l'auteur oublie (« 1;5 », ligne vide au milieu d'un collage, accents décomposés).
+- **Ce qui a peu rendu** : l'automate qui clique tout. Beaucoup de signaux, presque tous sans conséquence (une liste vide créée à l'ouverture d'une fenêtre).
+- Tests : `test/audit-2026-12-23.test.js`.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

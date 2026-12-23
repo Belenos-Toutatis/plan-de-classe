@@ -56,3 +56,7 @@ Onglet **« 🤝 Réunions »** à la fin du groupe Vie de classe (`#nb-reunions
 - **« Ce soir » sans rendez-vous** : `.reu-soir-list.empty { min-height:300px }`, sinon le menu de suggestions était rogné par la liste.
 
 **Zones de texte à hauteur automatique (v2.176.0, demande de l'utilisateur du 2026-12-03)** : « ce que je veux dire » (encart de la fiche élève `#rw-reu-ta`, rappel du soir `#reu-prep-ta`) et la note d'entretien (`#reu-note`) grandissent avec leur texte. Mécanisme générique : classe **`ta-auto`** (`overflow-y:hidden; resize:none` — la hauteur minimale reste celle de `rows` ou de `.reu-note`) + `_taGrow(this)` dans l'`oninput` ; `_taGrowAll(root)` après chaque rendu (`renderReunions`, `renderRemarkWriter` avant le retour de la fiche détachée) ; remesure au `focusin` (zone rendue dans un onglet masqué : 0 px, on la mesure en y entrant) et au redimensionnement (la largeur change le nombre de lignes). `_taGrow` rétablit le défilement du conteneur (passer par `height:auto` raccourcissait un instant la colonne du soir) et ignore une zone masquée. `_reuBilanInsert` (« ＋ Insérer ses résultats ») remesure aussi. Toute autre zone de texte peut s'en servir : ajouter la classe et l'appel. Test : `réunions : « ce que je veux dire » …`.
+
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- `_reuReminders(sid)` : 🔔 depuis « Ce soir » ; le bloc des rappels se remet à jour quand la fenêtre se ferme.
+- `_reuWkTKey` : Entrée dans l'heure de « Parent sans rendez-vous » enregistre (elle ne faisait rien).

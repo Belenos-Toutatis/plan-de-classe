@@ -51,5 +51,11 @@ Demande de l'utilisateur (« quelques bavardages », bavard, extrêmement bavard
 
 Tests : `test/remarques-ia.test.js`. Pour essayer sans clé : remplacer `window.fetch` par un faux serveur dans la console, sur la démo.
 
+## Anonymisation et comptes : corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Apostrophe courbe** : « N’Diaye » écrit avec l'apostrophe de Word ou de l'iPad partait en clair, sans alerte, quand la fiche porte « N'Diaye » ; même faute avec un « é » écrit en deux caractères (copie d'un PDF). `_riaPlie`, `_riaMasque`, `_riaVerifie` et `_riaMasquerMot` travaillent tous en NFC ; `_riaFormesNom` donne toutes les formes d'un nom (composés, tirets, particules).
+- ⚠️ Reste non couvert : un prénom soudé écrit avec un tiret (« Annemarie » / « Anne-Marie »). La relecture avant l'envoi est le dernier filet.
+- Passer de semestres en trimestres copie aussi les propositions non validées (`_riaLotsCopier`), et l'arrivée des réponses ne redessine pas la case en cours de frappe.
+- Le compteur du bouton 🤖 et l'atelier comptent les mêmes élèves (`_riaCibles()`) ; toute erreur passe par `_riaErreur`.
+
 <!-- noms-disparus:début -->
 <!-- noms-disparus:fin -->

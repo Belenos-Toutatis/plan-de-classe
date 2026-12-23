@@ -184,6 +184,11 @@ Au démarrage, un onglet persisté d'une fonction désactivée retombe sur Class
 - **Fenêtre d'alerte (`appAlert`)** : le message était en `#333` figé — 1,27:1 en thème sombre. `var(--ink-deep)`.
 - Toasts de ↪ : « Rien à rétablir », « Action rétablie » (le mot « refaire » y traînait encore).
 
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- Le menu s'appelle **Fichier** : les textes qui disaient encore « 💾 Données » le nomment ainsi.
+- `_refreshScreen()` : redessine l'onglet affiché, le bandeau et les barres qui dépendent des données. Appelée après tout remplacement de `S` et après Ctrl+Z.
+- « Tout effacer » retire aussi les vacances, la zone, la stratégie de sauvegarde et les contraintes acceptées ; Ctrl+Z rend tout.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

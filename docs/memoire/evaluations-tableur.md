@@ -327,6 +327,14 @@ Besoin : saisir les notes d'un brevet blanc (évaluation sommative **Type C**) d
 - Corrigé au passage (relevé par l'audit sur des copies encore vides) : le « — » d'une cellule de statistiques vide (`_statsCellHTML`) était en `--pencil` sur le fond `--paper-deep` des totaux d'exercice, 4,12:1 → `--cell-meta`. Défaut ancien, invisible tant que chaque exercice avait au moins une note.
 - Tests (`test/anonymat.test.js`, 8) : séries et listes, création à l'import, prêt non énumérable (rien dans `JSON.stringify(S)`, écriture du tableur → copie, calcul habituel sur une copie, retrait), levée avec commentaires et remarque, fichier exemple réimporté dans les 4 formats. Vérifié dans l'app : import d'une table → 8 copies, saisie au vrai clavier de deux copies dans le désordre (retour au « N° de copie »), numéro inconnu créé, série A0098 ×4 et liste collée au vrai clic, levée depuis le bandeau, retour aux élèves (classe, tri et notes reviennent) ; audit `anon` + `anonWin` à 0 dans les deux thèmes, 363 px à 375.
 
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Ordre des lignes** : `_evalTableurFillSort(cls)` remplit le menu de tri pour les quatre types ; titre : `_evalTableurTitle(ev)` ; date et créneau : `_evalTableurSlotHTML` dans `#meval-tableur-slot-box`.
+- **Cellules Note et total** : `_evalTotalCellSet(...)` met à jour une case sans effacer le bouton ⚖ d'ajustement, qui disparaissait après chaque frappe.
+- **`_evalTableurRenderKeepFocus()`** : redessiner le tableur sans perdre la case en cours.
+- **`_refreshOpenEvalModals`** ferme une fenêtre dont le devoir a disparu (Ctrl+Z d'une création) au lieu de laisser saisir dans le vide, et rafraîchit le titre du tableur.
+- 📥 Coller est sans objet en type D (un niveau par compétence) : bouton masqué, `_evalPasteOpen` refuse.
+- `_mnMot(ev)` : « question » en types C et D, « mini-note » en type A ; `_evalRecHasInput` dit si une saisie existe, pour les confirmations de suppression (types C anonymes et D compris).
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

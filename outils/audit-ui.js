@@ -277,7 +277,8 @@ window.__dynRun = async function (only) {
       ['rendu' + t, () => _evalOpenRendu(id, 'bilan')], ['renduP' + t, () => _evalOpenRendu(id, 'proj')], ['renduE' + t, () => _evalOpenRendu(id, 'ent')],
       ['detail' + t, () => _evalShowNoteDetail(id, sid)],
       ['com' + t, inTab(() => _evalCommentsOpen(e.miniNotes?.[0]?.id || ((e.passations?.[0]?.id || '') + '|' + (e.passations?.[0]?.competenceIds?.[0] || '')), sid, id))],
-      ['adj' + t, inTab(() => _evalAdjustOpen(sid, id))], ['paste' + t, inTab(() => _evalPasteOpen())]);
+      ['adj' + t, inTab(() => _evalAdjustOpen(sid, id))]);
+    if (t !== 'D') calls.push(['paste' + t, inTab(() => _evalPasteOpen())]);   // sans objet en type D (bouton masqué)
     if (e.miniNotes?.length) calls.push(['mn' + t, inTab(() => _tableurMnContextMenu(ctx, e.miniNotes[0].id))], ['pick' + t, inTab(() => { _tableurMnContextMenu(ctx, e.miniNotes[0].id); _tableurMnPickCompetences(); })]);
     if (e.exercices?.length) calls.push(['exo' + t, inTab(() => _tableurExoContextMenu(ctx, e.exercices[0].id))]);
     if (t === 'A' || t === 'C') calls.push(['qcm' + t, inTab(() => _evalQcmcamOpen())]);
@@ -335,6 +336,20 @@ window.__subRun = async function () {
     }
   }
   try { document.getElementById('hdr-file')?.click(); await sleep(120); A('menu-fichier'); closeAllDd(); } catch (e) {}
+  // États rares ajoutés à l'audit du 2026-12-23 : ils ne se rencontrent qu'en cas de panne ou de plan incomplet.
+  try {
+    const dh = dirHandle, on = autoSyncEnabled; dirHandle = { name: 'Dossier' }; autoSyncEnabled = true; _dirAccessLost(); _hdrFileMenuRender();
+    document.getElementById('hdr-file')?.click(); await sleep(120); A('menu-fichier-acces-perdu', document.getElementById('topbar')); closeAllDd();
+    _dirPermLost = false; dirHandle = dh; autoSyncEnabled = on; updateAutoSyncUI();
+  } catch (e) { out.accesErr = e.message; }
+  try { const b = _lsBroken; _lsBroken = true; _lsBrokenNotice(); await sleep(150); A('memoire-illisible', document.querySelector('.mo.on')); _lsBroken = b; closeAll(); } catch (e) { out.illisibleErr = e.message; }
+  try { toggleConfMode(); openJournal(); await sleep(200); A('journal-confidentiel', document.getElementById('mjournal')); closeAll(); toggleConfMode(); } catch (e) { out.jrnErr = e.message; }
+  try {
+    const cls = getCls(), key = Object.keys(cls.seating)[0], sid = cls.seating[key], id = '__audit';
+    delete cls.seating[key]; (S.attendance[cls.id] = S.attendance[cls.id] || {})[id] = { id, date: todayKey(), absents: [sid], retards: {}, seating: { ...cls.seating } };
+    for (const [n, f] of [['', viewAttRecordOnPlan], ['-modifier', editAttRecordOnPlan]]) { f(id, cls.id); await sleep(200); A('appel-passe-sans-place' + n, document.querySelector('.mo.on')); closeAll(); }
+    delete S.attendance[cls.id][id]; cls.seating[key] = sid;
+  } catch (e) { out.mpErr = e.message; }
   try {
     switchTab('plan'); const cls = getCls(); const key = Object.keys(cls.seating).find(k => cls.seating[k]);
     showCtxMenu({ preventDefault() {}, stopPropagation() {}, clientX: 400, clientY: 300, pageX: 400, pageY: 300 }, cls, key, cls.seating[key]);

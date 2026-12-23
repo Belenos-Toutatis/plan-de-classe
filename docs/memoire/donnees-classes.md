@@ -201,7 +201,7 @@ Migration auto dans `postLoadHook` (les anciens enregistrements reçoivent `null
 Un élève transféré (via la modale Modifier → champ « Classe ») garde toutes ses notes dans `ev.notes[sid]` (indexées par sid, jamais par classe). Pour que ses notes de la classe précédente apparaissent quand même dans le bilan de la nouvelle classe, le système identifie automatiquement les **évals orphelines** : évals non rattachées à la classe courante mais où ≥ 1 élève affiché a une saisie.
 
 ### Modèle complémentaire
-- `stu.previousClasses = [{classId, leftOn: 'YYYY-MM-DD'}, ...]` — log automatique ajouté par `_moveStudentToClass`. Traçabilité pure (pas utilisé par les calculs).
+- `stu.previousClasses = [{classId, leftOn: 'YYYY-MM-DD'}, ...]` — log automatique ajouté par `_moveStudentToClass`. Traçabilité (pas utilisé par les calculs de notes).
 
 ### Helpers
 - **`_studentHasAnyDataInEval(ev, sid)`** — `true` si l'élève a une saisie (note numérique, A, NN pour A/C ; niveau ≥ 1 ou A pour B) dans l'éval, indépendamment de la classe d'attachement. Source de vérité pour détecter les orphelines.
@@ -219,8 +219,8 @@ Un élève transféré (via la modale Modifier → champ « Classe ») garde tou
 - Cellules pour l'élève transféré : rendu standard (note + couleur), mêmes tooltips que pour ses propres évals.
 
 ### Effets visuels — Bilan des compétences
-- Collecte des compétences affichées = union via 2 boucles distinctes (`ownCompIds` puis ajout des compétences orphelines depuis les évals où `sidsForOrphan` a une saisie).
-- `orphanCompIds` = `compIds \ ownCompIds`. Marqueur ⤴ + fond rayé en mode `code` ; en mode `domain`, un domaine est orphelin si toutes ses compétences le sont.
+- Compétences affichées : `_bilanCompsFor(cls, periode, sids, did)` (v2.185.0), qui part des devoirs de `_bilanEvsFor` (`own` + `orphans`) ; le classeur exporté lit la même liste.
+- `orphanIds` (rendu par `_bilanCompsFor`) = les compétences qui ne viennent que de devoirs d'autres classes. Marqueur ⤴ + fond rayé en mode `code` ; en mode `domain`, un domaine est orphelin si toutes ses compétences le sont.
 
 ### Toggle « ⤴ Évals d'autres classes »
 - Bouton dans la toolbar de tri du Bilan des notes ; bandeau au-dessus du tableau du Bilan des compétences.

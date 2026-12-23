@@ -435,6 +435,12 @@ Refusée si la discipline est utilisée par ≥ 1 classe ou ≥ 1 éval (toast d
 
 Bouton **🎓 Disciplines** dans la toolbar de l'onglet **Devoirs** (uniquement — pas Bilans, qui sont des vues de consultation) → ouvre `mdisciplines` via `openDisciplinesFromTab()` avec un panneau supplémentaire **« 📚 Disciplines enseignées à [classe active] »** (id `mdisc-class-assign`). Checkboxes pour cocher/décocher les disciplines de la classe sans passer par « Modifier classe ». Helper `_discToggleClassAssign(discId, on)` : `pushUndo()` + mute `cls.disciplineIds` + garantit ≥ 1 discipline (retombe sur `_disciplinePrimaryId()` si vide). Re-render auto des toolbars eval.
 
+## Corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Un bilan = une liste d'élèves, de devoirs et de compétences** : `_bilanSidsFor` (un élève noté dans la période y figure même s'il est arrivé après la date du devoir ou parti depuis), `_bilanEvsFor(cls, periode, sids, did)` → `{ own, orphans }`, `_bilanOrphansHidden()` (la case « masquer les évaluations d'autres classes »), `_bilanCompsFor(...)`. Écran, projection, exports et classeur lisent les mêmes.
+- `_bilanCompState` = `{ cls, periode, comps, cols, sids }` : `cols` = les colonnes AFFICHÉES (compétences ou domaines), et l'export du tableau les suit. La moyenne de classe se calcule sur les niveaux des élèves affichés.
+- `_csvCellGuard` laisse passer un nombre signé seul (« -1,5 ») : il devenait du texte dans le tableur.
+- Le nombre de niveaux se lit par `_nbLevels()`.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

@@ -157,6 +157,24 @@ Issu du diagnostic d'architecture du 2026-12-11 : les données ne portaient aucu
 - **Copies de conflit Nextcloud** : `_fileKind` reconnaît les copies créées par Nextcloud lui-même (EN « conflicted copy », FR « copie en conflit ») → badge ⚠️ « Conflit Nextcloud » (distinct de NOS archives `plan-classe-conflit-*`). `_passiveNcConflictCheck()` (3,5 s après `init`) toast une fois si détectées. `_findNextcloudConflictCopies()` les liste.
 - **Import JSON** : fichier local quelconque, avec confirmation.
 
+### Données remplacées : une seule sortie, une seule remise à jour (v2.185.0, audit du 2026-12-23)
+Quatre chemins remplacent `S` d'un bloc : `importJSON`, `loadFromHandle` (ouvrir une version), `_applyReloadedData` (synchronisation, conflit), `_lsAdopt` (autre onglet). Chacun faisait sa part du ménage, jamais la même : l'écran gardait l'ancienne classe, un formulaire ouvert réécrivait la fiche d'avant.
+- **`_beforeDataReplaced()`** AVANT (minuteries de saisie coupées par `_evalTimersCancel()`, modes de session quittés) et **`_afterDataReplaced()`** APRÈS (piles d'annulation vidées, fenêtres de **formulaire** `_FORM_MODALS` fermées — leur contenu décrit des données qui n'existent plus —, fenêtres de consultation redessinées, `_refreshScreen()`). Elle rend le nombre de formulaires fermés, pour le dire à l'utilisateur. **Tout nouveau chemin qui remplace `S` passe par les deux** (test).
+- **`_clockDominate(other)`** : fusion + 1 de l'horloge, à appeler dès qu'une version chargée à la main doit gagner sur celle qu'elle remplace (import, version ouverte, démo, « garder la mienne »). Sans elle, l'import d'une bonne sauvegarde était « en retard » sur le disque : la synchronisation proposait aussitôt de revenir à la version abîmée.
+- **`_appelReset(cid)`** : vide l'état d'appel (hors `S`) d'une classe quittée ; partagée par `switchClass`, l'import, l'ouverture d'une version et la démo.
+- **Ctrl+Z / Ctrl+Y** (`_undoRedoStep`) ne ferme aucun formulaire : il redessine les fenêtres de `_MODAL_RERENDER`. ⚠️ **Toute fenêtre qui liste des données modifiables s'y inscrit** : `mlinks`, `mrempresets`, `mcmsgpresets` supprimaient la ligne d'à côté après un Ctrl+Z, la liste affichée n'étant plus celle des données. Une fenêtre est soit dans `_MODAL_RERENDER`, soit dans `_FORM_MODALS`, jamais dans les deux (test).
+
+### Deux onglets ouverts en même temps (v2.185.0)
+Les deux partagent la mémoire locale. Avant, le second réécrivait son état d'ouverture par-dessus la saisie du premier, y compris en se fermant.
+- `_savedJson` : le dernier état écrit ou lu par CET onglet. `beforeunload` n'écrit que si `S` en diffère.
+- Événement `storage` → `_lsAdopt(raw)` : l'onglet adopte ce que l'autre vient d'écrire, garde sa classe affichée (`S.cur`), vide ses piles d'annulation et se redessine 300 ms plus tard ; `_lsAdopting` interdit à `save()` d'écrire pendant ce temps, sinon les deux onglets se répondent sans fin.
+- Vérifié à deux onglets réels : une saisie = une seule écriture.
+
+### Mémoire locale illisible, accès au dossier perdu (v2.185.0)
+- `load()` met de côté un contenu illisible sous `planClasse_illisible` (`LS_RESCUE_KEY`, `_lsRescue`) avant que la démo ne l'écrase, le dit et propose de le télécharger (`_lsBrokenNotice`, `_lsRescueDownload`).
+- Chrome peut retirer l'autorisation du dossier : `_dirPermLost` (`_dirAccessLost()`) affiche « Synchro suspendue » sur le bouton Fichier et y ajoute « 🔓 Redonner l'accès au dossier » (`_dirRegrant()`). Avant, le bouton restait vert et rien n'était plus écrit.
+- `_backupStrategyMirror()` : la copie locale de la stratégie de sauvegarde suit `S`, sinon elle annulait l'annulation.
+
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code
 

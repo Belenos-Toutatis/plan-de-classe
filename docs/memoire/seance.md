@@ -135,7 +135,7 @@ Vue cross-élèves filtrable par période, accessible depuis la modal **📅 App
 ### Fonctions clés
 - `_ymd(d)` : Date → 'YYYY-MM-DD' en heure locale
 - `_statsWeekRange()` / `_statsMonthRange()` : `{from, to}` calculés à la volée
-- `getStudentAttendanceStatsInRange(classId, sid, fromYMD, toYMD)` : variante de `getStudentAttendanceStats` filtrée par plage de dates inclusive (utilise la comparaison lexicographique des strings 'YYYY-MM-DD')
+- `getStudentAttendanceStats(sid)` (v2.185.0, un seul argument) : `{ abs, ret }`, total de l'élève dans **tous** ses appels, classe recomposée comprise. Pour une plage de dates ou une liste d'élèves : `_attTally(range, classIds)`.
 - `openAttStatsFromMatt()` : ferme matt, programme le retour, ouvre mattStats
 - `openAttStats()`, `renderAttStats()`, `setStatsPeriod(p)`, `setStatsTodayEnd()`, `resetStatsFilters()`, `sortAttStats(col)`, `_highlightStatsPeriodBtn(period)`
 
@@ -325,6 +325,17 @@ Demande de l'utilisateur : une liste par classe pour faire l'appel en cas d'éva
 
 ## Mode appel — colonne de droite dépliée (v2.126.0)
 À l'activation du mode appel, la colonne de droite (non placés, **absents et retards par ordre alphabétique**) est **dépliée** (`planClasse_attSideCollapsed = '0'` dans `toggleAppelMode`) : c'est la liste à reporter. On peut toujours la replier ensuite par sa barre.
+
+## Appel et vie de classe : corrections de l'audit du 2026-12-23 (v2.185.0)
+- **Appel d'un groupe** : il ne concerne que les élèves du groupe — `_attCovers(r, sid, cls)`, filtre dans `_doSaveAttendance`. Avant, les absents pré-marqués de l'autre groupe (ULIS, UPE2A, non placés) partaient dans l'appel alors que la fenêtre annonçait « Absents 0 ».
+- **Rouvrir le mode appel** après un enregistrement ne pré-marque plus personne : un élève décoché redevenait absent.
+- **Plusieurs appels en cours** (G1 puis G2, même créneau) : `_findActiveAttendancesForCls` les rend tous ; `_attMarksClear` / `_attMarksLoad` rechargent les marques, le plus récent gagnant pour un élève commun. `_resyncPostAppel` après toute modification ou suppression d'un appel, et après Ctrl+Z.
+- **Appel passé montré sur le plan** : la salle du jour (`_mpSalleId`), et les élèves sans place dans une liste « Sans place sur ce plan » (`.mp-noseat`) — ils étaient absents de l'écran sans que rien ne le dise.
+- **Quitter le mode appel sans enregistrer** : « appel non enregistré » le signale.
+- **Total d'absences d'un élève** : partout le même, tous ses appels, classe recomposée comprise (`_attTally`).
+- **Mode confidentiel** : la colonne « Absents / Retards » du Plan et les noms du Journal de séance sont masqués, sauf l'élève affiché.
+- **Minuteur** : une pause pendant le tiers-temps ne remet plus le tiers-temps entier.
+- **Champs de date tapés au clavier** : `_setupDateTyping` attend une année complète avant d'agir (« 0002 » à la première frappe de « 2026 » vidait l'écran).
 
 <!-- noms-disparus:début -->
 ## Noms cités dans ce fichier qui n'existent plus dans le code

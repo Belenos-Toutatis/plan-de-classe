@@ -68,7 +68,7 @@ L'app se charge directement dans votre navigateur, prête à l'emploi. Pratique 
 2. Décompressez le ZIP n'importe où sur votre disque
 3. Double-cliquez sur **`plan de classe.html`** → il s'ouvre dans votre navigateur par défaut
 4. Au **premier lancement**, un modal de bienvenue s'affiche : 6 classes fictives, 4 salles (2 normales + 2 en îlots), 3 classes mobiles et un jeu complet d'évaluations (Type A/B/C, S1+S2, remarques bulletin, éléments travaillés) sont déjà configurés pour explorer
-5. Pour partir d'un fichier vierge : onglet **🏫 Classes** → bouton **🗑 Réinitialiser…** → choisir l'option voulue
+5. Pour partir d'un fichier vierge : bouton **Fichier** (en haut à droite) → **🗑 Réinitialiser le fichier…** → choisir l'option voulue
 
 > **Compatibilité optimale** : Chrome / Edge / Brave / Opera (tout ce qui est Chromium, ≥ v90 environ).
 > Firefox et Safari fonctionnent en mode dégradé (téléchargement classique au lieu d'écriture directe dans un dossier).
@@ -133,7 +133,7 @@ Les fichiers `plan-classe-*.json` (sauvegardes manuelles, sync auto, backups hor
 - **Mélange aléatoire** qui remplit d'avant en arrière, espace les élèves dans les groupes de tables et respecte toutes les contraintes.
 - **AESH** : jusqu'à 6 par salle, élèves accompagnés placés à côté d'elles, présence pointable.
 - **Surlignage rose** des derniers déplacements, persistant d'une session à l'autre.
-- **Snapshots** datés des plans et des compteurs d'incidents, consultables et restaurables.
+- **Instantanés** datés des plans et des compteurs d'incidents, consultables et restaurables.
 - **Fiche complète d'un élève** au clic droit : scolarité, aménagements, place, incidents, appel, rappels, moyennes et remarques.
 - **Rappels** attachés à un élève, visibles sur sa place (mot à faire signer, document à rendre…).
 - 🚪 **Arrivées et départs en cours d'année** : un élève parti libère sa place mais garde ses notes ; un élève à venir garde sa place réservée.
@@ -198,7 +198,7 @@ Plan prof, plan élève, plan vide, liste des élèves, bilan des classes (photo
 | 🪑 **Plan (Prof)**  | Placement drag & drop, mode appel, snapshots, impression                                               |
 | ⚙️ **Config Salle** | Catalogue partagé des salles : dimensions, tables, horaires, **AESH** (placement + élèves accompagnés) |
 | 📱 **Tablettes**    | Récap par mode, paramétrage des classes mobiles, désaffectation                                        |
-| 📷 **QCMCam**       | Export CSV de tous les élèves au format QCMcam                                                         |
+| 📷 **QCMcam**       | Export CSV de tous les élèves au format QCMcam                                                         |
 | 📊 **Devoirs**      | Création/édition d'évaluations Type A/B/C, saisie tableur ou fiche par élève, multi-classes            |
 | 🎯 **Bilan des compétences** | Vue transverse classe : niveau moyen par élève sur chaque compétence évaluée                  |
 | 📜 **Bilan des notes** | Agrégation période : moyenne /20, rang, remarque bulletin — prêt à coller dans le bulletin     |
@@ -206,7 +206,7 @@ Plan prof, plan élève, plan vide, liste des élèves, bilan des classes (photo
 Onglets accessibles via boutons (sortis de la nav principale) :
 
 - 👁 **Vue Élève** : affichage grand format pour projection (bouton "🔄 Vue Élève" depuis Plan Prof)
-- 📊 **Export positions** : tableau triable des positions + export CSV (bouton "📊 Export positions" depuis Élèves)
+- 🗒 **Tableau de la classe** : tableau triable des positions + export CSV (onglet Élèves → **⋯ Plus** → **🗒 Tableau de la classe**)
 
 ### Cas d'usage clés
 
@@ -216,7 +216,7 @@ Plan Prof → bouton **🙋 Mode appel** → clic gauche sur une cellule = absen
 
 #### Détecter les absences récurrentes
 
-Onglet **Élèves** → bouton **📊 Vue d'ensemble** → tous les élèves de toutes les classes triés par 🚫 absences décroissantes. Filtres "Min. 🚫 / Min. ⏰" pour focaliser.
+Onglet **Élèves** → bouton **📊 Vue d'ensemble** → tous les élèves de toutes les classes triés par 🚫 absences décroissantes. Filtres « 3 absences ou plus » et « 3 retards ou plus » pour focaliser.
 
 #### Imprimer les fiches de prêt tablettes
 
@@ -232,11 +232,11 @@ Plan Prof → cliquez directement sur le pavé **"Tab. 7"** dans la cellule de l
 
 #### Snapshots — archiver une étape
 
-Plan Prof → **📸 Snapshots → Sauvegarder maintenant** avant de tester un nouveau placement. Si l'essai ne marche pas, **↻ Restaurer** ramène la disposition précédente. Idem pour les compteurs d'incidents (onglet Élèves).
+Plan Prof → **🔖 Instantanés → ＋ Enregistrer** avant de tester un nouveau placement. Si l'essai ne marche pas, **↻ Restaurer** ramène la disposition précédente. Idem pour les compteurs d'incidents (onglet Élèves).
 
 #### Imprimer les marqueurs ArUco de votre salle
 
-Onglet **📷 QCMCam** → bouton **🎯 Marqueurs ArUco** (ou **Ctrl+P**) → carte verte *« Imprimer les marqueurs de cette salle »* → choisir **1**, **2** ou **4** marqueurs par page A4.
+Onglet **📷 QCMcam** → bouton **🎯 Marqueurs ArUco** (ou **Ctrl+P**) → carte verte *« Imprimer les marqueurs de la salle »* → choisir **1**, **2** ou **4** marqueurs par page A4.
 
 Génère uniquement les marqueurs des places utiles de votre salle active. Impression **recto-verso bord long** : recto = marqueur, verso = numéro géant centré au dos. Carrés appuyés sur les bords physiques de la feuille avec traits de découpe pour obtenir des cartes parfaitement carrées. Crédits de licence CC BY-NC-SA dans la zone à jeter (pas sur le carré final).
 
@@ -259,7 +259,7 @@ L'AESH est anonyme — c'est un **slot**, pas une personne nominale (l'app affic
 | Raccourci           | Action                                                       |
 | ------------------- | ------------------------------------------------------------ |
 | `Esc`               | Fermer modals / désélectionner élèves                        |
-| `Ctrl+Z` / `Ctrl+Y` | Annuler / Refaire                                            |
+| `Ctrl+Z` / `Ctrl+Y` | Annuler / Rétablir                                           |
 | `Ctrl+P`            | Imprimer (Plan Prof si onglet Plan, Vue Élève si onglet Vue) |
 | `+` / `−` / `=`     | Zoom in / out / 100%                                         |
 | `0` / `1` / `2`     | Filtre groupe : Tous / G1 / G2                               |
@@ -270,15 +270,15 @@ L'AESH est anonyme — c'est un **slot**, pas une personne nominale (l'app affic
 
 ### Mode sans cloud (clé USB ou local)
 
-Les modifications sont sauvegardées **automatiquement** dans le `localStorage` du navigateur. Pour exporter manuellement : **⬇ Export JSON** dans le header.
+Les modifications sont sauvegardées **automatiquement** dans le `localStorage` du navigateur. Pour exporter manuellement : bouton **Fichier** → **⬇ Exporter (.json)**.
 
 ### Mode synchronisé (Nextcloud / Drive / Dropbox / etc.)
 
-1. Bouton **📂 Recharger** dans le header → choisir un dossier
-2. Bouton **🔄 Sync OFF** → bascule en **🔄 Sync ON**
+1. Bouton **Fichier** (en haut à droite) → **📂 Ouvrir un fichier ou une version…** → choisir un dossier
+2. Bouton **Fichier** → **🔄 Synchronisation auto** → activer
 3. Toutes les modifications sont écrites dans `plan-classe-auto.json` du dossier choisi (debounce 5s)
 4. Au retour sur la fenêtre, l'app détecte si le fichier a été modifié à l'extérieur (ex. par votre PC maison) et propose de recharger
-5. Si les deux machines ont modifié les données en parallèle (vraie divergence, pas juste un décalage), une modale **« Versions divergentes »** s'ouvre : **✅ Garder ma version** (archive l'autre appareil dans un fichier séparé) ou **📥 Prendre l'autre version** (archive la vôtre). Rien n'est jamais perdu silencieusement — la version non retenue est toujours conservée dans un fichier d'archive à côté.
+5. Si les deux machines ont modifié les données en parallèle (vraie divergence, pas juste un décalage), une fenêtre **« Deux versions différentes du fichier »** montre les deux côte à côte, avec **✓ Garder celle-ci** sous chacune (l'autre est archivée dans un fichier séparé), et **Garder cet ordinateur et récupérer ce qui manque de l'autre**. Rien n'est jamais perdu silencieusement — la version non retenue est toujours conservée dans un fichier d'archive à côté.
 6. Si une machine ouvre des données enregistrées par une version **plus récente** de l'application (autre poste déjà mis à jour, copie locale ancienne), elle le signale et propose la mise à jour, au lieu de réécrire ces données sans rien dire.
 
 ### Backups automatiques
@@ -321,7 +321,7 @@ Si vous utilisez un Nextcloud (perso ou pro), les fichiers JSON transitent et r�
 1. **Verrouiller votre poste** quand vous vous absentez (`Win+L` sur Windows, `Ctrl+Cmd+Q` sur macOS)
 2. **Activer le chiffrement disque** de votre OS (BitLocker sur Windows Pro, FileVault sur macOS) — protège en cas de vol
 3. **Déclarer cet outil à votre DPO d'établissement** (un mail au DPO du rectorat suffit en général : `dpo@ac-<votre-académie>.fr`)
-4. **Purger les anciens élèves** en fin d'année / quand un élève quitte votre périmètre (onglet Classes → 🗑 Réinitialiser, ou suppression individuelle)
+4. **Purger les anciens élèves** en fin d'année / quand un élève quitte votre périmètre (Fichier → 🗑 Réinitialiser le fichier…, ou suppression individuelle)
 
 ### Disclaimer
 
@@ -416,7 +416,7 @@ Améliorations envisagées (pas de calendrier) :
 - [x] Multi-classes par évaluation (dates et créneaux par classe)
 - [x] **Bilan des compétences** : niveau moyen par élève × compétence évaluée
 - [x] **Bilan des notes** : moyenne /20 par élève, rang, remarque bulletin (par élève × période), remarque classe + éléments travaillés synchronisés, sticky thead/tfoot, masquage de colonnes en multi-période
-- [x] **Sauvegarde tableur XLSX / ODS** (un fichier par classe, mis en forme avec couleurs) — accessible depuis le menu Données
+- [x] **Sauvegarde tableur XLSX / ODS** (un fichier par classe, mis en forme avec couleurs) — accessible depuis le menu Fichier
 - [ ] **Type D** : sommative par compétence sans questions intermédiaires
 - [ ] Export PDF du bilan par élève (à coller dans le bulletin)
 
